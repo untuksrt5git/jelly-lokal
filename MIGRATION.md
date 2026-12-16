@@ -33,3 +33,13 @@ Do not remove any Jellyfin integration from StreamHub until:
 3. A clean StreamHub build succeeds after removal.
 4. A source scan confirms no remaining Jellyfin code, manifest component, permission exception, settings entry, string/resource, preference migration, or WARP special case.
 5. Non-Jellyfin playback, website indexing, Nuvio, IPTV, downloads, WARP, and other StreamHub functions pass regression tests.
+
+
+## Standalone foundation update (2026-12-16)
+
+- Added an independent Gradle Android application module (applicationId `id.untuksrt5git.jellylokal`, minSdk 26) with phone/Leanback launcher entry points and a separate Jelly Lokal label.
+- Added a minimal application executor and local rounded-drawable helper; JellyfinActivity no longer depends on StreamHub Home or App classes.
+- Replaced the shared StreamHub player launch with JellyfinPlayerActivity.
+- Added JellyfinHttpDataSource for Media3. It disables automatic redirects, validates every redirect against the exact configured origin and active Wi-Fi before opening the next connection, and forwards byte-range requests for seeking. HTTPS-to-HTTP and cross-origin redirects are rejected by JellyfinNetworkPolicy.
+- Added a GitHub Actions Gradle build. The first successful debug build is run #6, commit `248bdc4ea897a7e1cdb3e0fdf1e98fbfa50fcffe`; artifact name: `Jelly-Lokal-debug`.
+- This is a compile milestone only. Device playback, HLS/DASH, track mapping, external subtitles, resume persistence, Jellyfin session reporting, and More to Watch have not yet been ported or validated. Do not remove Jellyfin from StreamHub.
