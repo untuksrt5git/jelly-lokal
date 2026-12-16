@@ -233,6 +233,7 @@ public final class JellyfinPlayerActivity extends Activity {
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             // Brightness and volume gestures also work for live streams; only seeking is disabled.
+            scrubTracking = true;
             scrubActive = false;
             gestureMode = 0;
             scrubDownX = event.getX();
