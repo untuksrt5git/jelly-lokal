@@ -665,16 +665,14 @@ public final class JellyfinActivity extends Activity {
                 JSONArray mediaStreams = source.optJSONArray("MediaStreams");
                 if (mediaStreams == null) mediaStreams = new JSONArray();
                 String playMethod = JellyfinPlayback.playMethod(source);
-                Map<String,String> headers = new HashMap<>();
-                headers.put("Authorization", "MediaBrowser Token=" + token);
-                headers.put("X-Emby-Token", token);
                 final String streamUrl = url;
                 final long startMs = resumeTicks / 10000L;
                 final String mediaStreamsJson = mediaStreams.toString();
                 runOnUiThread(() -> {
-                    Intent intent = PlayerActivity.open(this, streamUrl, "", headers, new ArrayList<>(), title);
+                    Intent intent = new Intent(this, JellyfinPlayerActivity.class);
                     intent.putExtra("jellyfinServer", server);
                     intent.putExtra("jellyfinToken", token);
+                    intent.putExtra("jellyfinUrl", streamUrl);
                     intent.putExtra("jellyfinUserId", userId);
                     intent.putExtra("jellyfinItemId", itemId);
                     intent.putExtra("jellyfinMediaSourceId", sourceId);
@@ -682,6 +680,7 @@ public final class JellyfinActivity extends Activity {
                     intent.putExtra("jellyfinPlaySessionId", playSessionId);
                     intent.putExtra("jellyfinMediaStreams", mediaStreamsJson);
                     intent.putExtra("jellyfinResumeMs", startMs);
+                    intent.putExtra("jellyfinTitle", title);
                     startActivity(intent);
                 });
             } catch (Exception e) { runOnUiThread(() -> status.setText("Playback error: " + e.getMessage())); }
