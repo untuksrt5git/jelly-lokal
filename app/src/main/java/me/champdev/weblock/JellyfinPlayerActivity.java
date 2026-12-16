@@ -229,7 +229,7 @@ public final class JellyfinPlayerActivity extends Activity {
         if (player == null || target == null) return false;
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
-            scrubTracking = !player.isCurrentMediaItemLive();
+            // Brightness and volume gestures also work for live streams; only seeking is disabled.
             scrubActive = false;
             gestureMode = 0;
             scrubDownX = event.getX();
@@ -262,7 +262,7 @@ public final class JellyfinPlayerActivity extends Activity {
                     scrubActive = true;
                     main.removeCallbacks(hideScrubLabel);
                 } else {
-                    if (scrubDownX <= dp(28) || scrubDownX >= target.getWidth() - dp(82)
+                    if (player.isCurrentMediaItemLive() || scrubDownX <= dp(28) || scrubDownX >= target.getWidth() - dp(82)
                             || scrubDownY <= dp(54) || scrubDownY >= target.getHeight() - dp(44)) {
                         scrubTracking = false;
                         return false;
@@ -422,6 +422,7 @@ public final class JellyfinPlayerActivity extends Activity {
 
     @Override public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        applyImmersiveFullscreen();
         if (rootView == null) return;
         lastOrientation = newConfig.orientation;
         // Re-anchor the restore chip after rotation. In portrait it sits lower,
