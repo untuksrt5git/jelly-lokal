@@ -63,8 +63,18 @@ final class JellyfinPlayback {
             url = endpoint.toString();
         }
         if (url == null || url.trim().isEmpty()) throw new IOException("Jellyfin returned an empty playback URL");
-        if (!url.startsWith("http://") && !url.startsWith("https://"))
-            url = trimSlash(server) + (url.startsWith("/") ? "" : "/") + url;
+        try {
+            java.net.URL base = new java.net.URL(trimSlash(server) + "/");
+            java.net.URL resolved = new java.net.URL(base, url.trim());
+            if (!"http".equalsIgnoreCase(resolved.getProtocol())
+                    && !"https".equalsIgnoreCase(resolved.getProtocol()))
+                throw new IOException("Jellyfin returned an unsupported playback URL scheme");
+            url = resolved.toExternalForm();
+        } catch (IOException invalid) {
+            throw invalid;
+        } catch (Exception invalid) {
+            throw new IOException("Jellyfin returned an invalid playback URL", invalid);
+        }
         // The player authenticates with X-Emby-Token. Remove any credential
         // query parameters returned by a server so secrets never enter media
         // URLs, logs, playback history, or redirect Location headers.
