@@ -363,7 +363,7 @@ public final class JellyfinPlayerActivity extends Activity {
                 JSONArray sources = playback.optJSONArray("MediaSources");
                 if (sources == null || sources.length() == 0) throw new IOException("Jellyfin returned no media source");
                 JSONObject source = JellyfinPlayback.selectSource(sources);
-                String streamUrl = JellyfinPlayback.streamUrl(server, nextItemId, token, source);
+                String streamUrl = JellyfinPlayback.streamUrl(server, nextItemId, source);
                 JSONArray media = source.optJSONArray("MediaStreams");
                 if (media == null) media = new JSONArray();
                 final String nextUrl = streamUrl;
