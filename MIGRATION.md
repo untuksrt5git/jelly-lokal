@@ -43,3 +43,13 @@ Do not remove any Jellyfin integration from StreamHub until:
 - Added JellyfinHttpDataSource for Media3. It disables automatic redirects, validates every redirect against the exact configured origin and active Wi-Fi before opening the next connection, and forwards byte-range requests for seeking. HTTPS-to-HTTP and cross-origin redirects are rejected by JellyfinNetworkPolicy.
 - Added a GitHub Actions Gradle build. The first successful debug build is run #6, commit `248bdc4ea897a7e1cdb3e0fdf1e98fbfa50fcffe`; artifact name: `Jelly-Lokal-debug`.
 - This is a compile milestone only. Device playback, HLS/DASH, track mapping, external subtitles, resume persistence, Jellyfin session reporting, and More to Watch have not yet been ported or validated. Do not remove Jellyfin from StreamHub.
+
+
+## Playback port update (2026-12-16)
+
+- JellyfinPlayerActivity now reports `Playing`, `Progress`, and `Stopped` to the same Jellyfin server using a serialized queue; progress includes position/runtime ticks, play method, media source and play-session IDs. A pending `Playing` request is queued before `Stopped` so the session cannot be orphaned during teardown.
+- Audio and subtitle selectors are now native Media3 track controls. Stream mapping uses explicit stream IDs first, then language/label/channel/bitrate/codec; ambiguous duplicate-language tracks remain unmapped rather than guessed. Subtitle Off is reported as JSON `null`, while an unknown mapping is omitted.
+- External Jellyfin subtitle streams are registered before prepare and are constrained to the configured server origin. Internal and external tracks can be switched without a forced seek.
+- Added a Jellyfin-only More to Watch flow. It queries recommendations from the connected server and starts a new PlaybackInfo session on that same server.
+- CI run #7 (commit `19836a0ef30832afdb6eb38b065dfe88b9b4c05a`) successfully compiled and packaged the debug APK. Artifact `Jelly-Lokal-debug`, 4,496,785 bytes; SHA-256 `8dea62bc646de63db4eee9df734e1c200fa5a0aeaa49a98503a55620757f4136`.
+- Still required before extraction from StreamHub: on-device testing over the same Wi-Fi for Direct Play/Direct Stream/Transcode, HLS/DASH, range seeking, subtitle codecs and track transitions; then regression and removal audit. The current app has not yet been validated on a physical phone or TV.
