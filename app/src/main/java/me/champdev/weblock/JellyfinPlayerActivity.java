@@ -402,15 +402,45 @@ public final class JellyfinPlayerActivity extends Activity {
     }
 
     private void playRecommendation(JSONObject selected) {
-        String nextItemId = selected.optString("Id", "");
-        String nextTitle = selected.optString("Name", "Jellyfin");
-        if (nextItemId.isEmpty()) return;
-        Toast.makeText(this, "Preparing " + nextTitle + "…", Toast.LENGTH_SHORT).show();
+        String selectedId = selected.optString("Id", "");
+        String selectedTitle = selected.optString("Name", "Jellyfin");
+        if (selectedId.isEmpty()) return;
+        Toast.makeText(this, "Preparing " + selectedTitle + "…", Toast.LENGTH_SHORT).show();
         App.io.execute(() -> {
             try {
-                JSONObject userData = selected.optJSONObject("UserData");
+                // Series entries are containers. Resolve the first unwatched
+                // episode (or the latest episode when all are watched) before
+                // requesting playback information.
+                JSONObject playable = selected;
+                String selectedType = selected.optString("Type", "");
+                if ("Series".equalsIgnoreCase(selectedType)) {
+                    JSONObject episodeResponse = requestJson("GET", "/Shows/" + Uri.encode(selectedId)
+                        + "/Episodes?UserId=" + Uri.encode(userId)
+                        + "&Fields=UserData%2CRunTimeTicks&Limit=100", null);
+                    JSONArray episodes = episodeResponse.optJSONArray("Items");
+                    if (episodes == null || episodes.length() == 0)
+                        throw new IOException("No playable episodes found for this series");
+                    JSONObject firstUnplayed = null;
+                    JSONObject lastValid = null;
+                    for (int i = 0; i < episodes.length(); i++) {
+                        JSONObject episode = episodes.optJSONObject(i);
+                        if (episode == null || episode.optString("Id", "").isEmpty()) continue;
+                        lastValid = episode;
+                        JSONObject episodeData = episode.optJSONObject("UserData");
+                        if (episodeData == null || !episodeData.optBoolean("Played", false)) {
+                            firstUnplayed = episode;
+                            break;
+                        }
+                    }
+                    playable = firstUnplayed != null ? firstUnplayed : lastValid;
+                    if (playable == null) throw new IOException("No playable episodes found for this series");
+                }
+                String nextItemId = playable.optString("Id", "");
+                String nextTitle = playable.optString("Name", selectedTitle);
+                if ("Series".equalsIgnoreCase(selectedType)) nextTitle = selectedTitle + " · " + nextTitle;
+                JSONObject userData = playable.optJSONObject("UserData");
                 long resumeTicks = userData == null ? 0 : userData.optLong("PlaybackPositionTicks", 0);
-                long runtimeTicks = selected.optLong("RunTimeTicks", 0);
+                long runtimeTicks = playable.optLong("RunTimeTicks", 0);
                 if (userData != null && userData.optBoolean("Played", false)) resumeTicks = 0;
                 if (runtimeTicks > 0 && resumeTicks >= runtimeTicks - 300000000L) resumeTicks = 0;
                 JSONObject playback = requestJson("POST", "/Items/" + Uri.encode(nextItemId)
@@ -422,6 +452,8 @@ public final class JellyfinPlayerActivity extends Activity {
                 String streamUrl = JellyfinPlayback.streamUrl(server, nextItemId, source);
                 JSONArray media = source.optJSONArray("MediaStreams");
                 if (media == null) media = new JSONArray();
+                final String launchItemId = nextItemId;
+                final String launchTitle = nextTitle;
                 final String nextUrl = streamUrl;
                 final String sourceId = source.optString("Id", "");
                 final String method = JellyfinPlayback.playMethod(source);
@@ -433,13 +465,13 @@ public final class JellyfinPlayerActivity extends Activity {
                     next.putExtra("jellyfinServer", server);
                     next.putExtra("jellyfinUrl", nextUrl);
                     next.putExtra("jellyfinUserId", userId);
-                    next.putExtra("jellyfinItemId", nextItemId);
+                    next.putExtra("jellyfinItemId", launchItemId);
                     next.putExtra("jellyfinMediaSourceId", sourceId);
                     next.putExtra("jellyfinPlayMethod", method);
                     next.putExtra("jellyfinPlaySessionId", sessionId);
                     next.putExtra("jellyfinMediaStreams", mediaJson);
                     next.putExtra("jellyfinResumeMs", startMs);
-                    next.putExtra("jellyfinTitle", nextTitle);
+                    next.putExtra("jellyfinTitle", launchTitle);
                     startActivity(next);
                     finish();
                 });
