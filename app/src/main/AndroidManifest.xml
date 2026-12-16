@@ -6,6 +6,7 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <application
         android:name=".App"
+        android:banner="@drawable/jelly_lokal_banner"
         android:icon="@mipmap/ic_jelly_lokal"
         android:roundIcon="@mipmap/ic_jelly_lokal"
         android:allowBackup="false"
