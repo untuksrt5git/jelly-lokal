@@ -59,14 +59,24 @@ final class JellyfinPlayback {
                 .append("/Videos/").append(Uri.encode(itemId)).append("/stream?");
             String sourceId = source.optString("Id", "");
             if (!sourceId.isEmpty()) endpoint.append("MediaSourceId=").append(Uri.encode(sourceId)).append("&");
-            endpoint.append("api_key=").append(Uri.encode(token));
-            if ("DirectStream".equals(method) || "DirectPlay".equals(method)) endpoint.append("&static=true");
+            if ("DirectStream".equals(method) || "DirectPlay".equals(method)) endpoint.append("static=true");
             url = endpoint.toString();
         }
         if (url == null || url.trim().isEmpty()) throw new IOException("Jellyfin returned an empty playback URL");
         if (!url.startsWith("http://") && !url.startsWith("https://"))
             url = trimSlash(server) + (url.startsWith("/") ? "" : "/") + url;
-        return url;
+        // The player authenticates with X-Emby-Token. Remove any credential
+        // query parameters returned by a server so secrets never enter media
+        // URLs, logs, playback history, or redirect Location headers.
+        android.net.Uri parsed = android.net.Uri.parse(url);
+        android.net.Uri.Builder clean = parsed.buildUpon().clearQuery().fragment(null);
+        for (String key : parsed.getQueryParameterNames()) {
+            String lower = key.toLowerCase(java.util.Locale.ROOT);
+            if (lower.equals("api_key") || lower.equals("x-emby-token")
+                    || lower.equals("access_token") || lower.equals("token")) continue;
+            for (String value : parsed.getQueryParameters(key)) clean.appendQueryParameter(key, value);
+        }
+        return clean.build().toString();
     }
 
     private static String trimSlash(String value) {
