@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -51,7 +52,13 @@ public final class JellyfinPlayerActivity extends Activity {
     private final TextView[] playbackSpeedButtons = new TextView[4];
     private float selectedPlaybackSpeed = 1.0f;
     private android.view.View controlsActions, speedControls;
-    private TextView showControlsButton;
+    private TextView showControlsButton, scrubLabel;
+    private boolean scrubTracking, scrubActive;
+    private float scrubDownX, scrubDownY;
+    private long scrubStartMs, scrubTargetMs;
+    private final Runnable hideScrubLabel = () -> {
+        if (scrubLabel != null && !scrubActive) scrubLabel.setVisibility(android.view.View.GONE);
+    };
     private String server, token, userId, itemId, mediaSourceId, playSessionId, playMethod;
     private JSONArray streams = new JSONArray();
     private long resumeMs;
@@ -150,6 +157,17 @@ public final class JellyfinPlayerActivity extends Activity {
             root.addView(speedRail, speedLp);
 
             // Small restore chip remains reachable after the tabs are hidden.
+            scrubLabel = new TextView(this);
+            scrubLabel.setTextColor(Color.WHITE);
+            scrubLabel.setTextSize(15);
+            scrubLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            scrubLabel.setGravity(Gravity.CENTER);
+            scrubLabel.setPadding(dp(16), dp(10), dp(16), dp(10));
+            scrubLabel.setBackground(Home.rounded(0xDD08111F, dp(12)));
+            scrubLabel.setVisibility(android.view.View.GONE);
+            FrameLayout.LayoutParams scrubLabelLp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+            root.addView(scrubLabel, scrubLabelLp);
+
             showControlsButton = action("SHOW", this::showPlayerTabs);
             showControlsButton.setVisibility(android.view.View.GONE);
             FrameLayout.LayoutParams showLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
@@ -158,6 +176,9 @@ public final class JellyfinPlayerActivity extends Activity {
             updatePlaybackSpeedButtons();
             setContentView(root);
             view.setPlayer(player);
+            // Match StreamHub: horizontal drag previews a target position, then commits on release.
+            // Keep the top action chips and right-side speed rail clickable by excluding their zones.
+            view.setOnTouchListener((target, event) -> handleSeekGesture(target, event));
             MediaItem mediaItem = buildMediaItem(url);
             setTitle("Jelly Lokal · " + getIntent().getStringExtra("jellyfinTitle"));
             player.setMediaItem(mediaItem);
@@ -167,6 +188,7 @@ public final class JellyfinPlayerActivity extends Activity {
                         syncTrackIndexes();
                         if (!started && !startPending) reportSession("Playing");
                         main.removeCallbacks(progressTick);
+        main.removeCallbacks(hideScrubLabel);
                         main.postDelayed(progressTick, 15000);
                     }
                     if (playbackState == Player.STATE_ENDED && started) reportSession("Stopped");
@@ -189,6 +211,73 @@ public final class JellyfinPlayerActivity extends Activity {
             Toast.makeText(this, "Jellyfin playback blocked: " + e.getMessage(), Toast.LENGTH_LONG).show();
             finish();
         }
+    }
+
+    private boolean handleSeekGesture(android.view.View target, MotionEvent event) {
+        if (player == null || target == null) return false;
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            scrubTracking = !player.isCurrentMediaItemLive()
+                && event.getX() > dp(28)
+                && event.getX() < target.getWidth() - dp(82)
+                && event.getY() > dp(58)
+                && event.getY() < target.getHeight() - dp(48);
+            scrubActive = false;
+            scrubDownX = event.getX();
+            scrubDownY = event.getY();
+            scrubStartMs = Math.max(0, player.getCurrentPosition());
+            scrubTargetMs = scrubStartMs;
+            return false;
+        }
+        if (!scrubTracking) return false;
+        if (action == MotionEvent.ACTION_MOVE) {
+            float dx = event.getX() - scrubDownX;
+            float dy = event.getY() - scrubDownY;
+            if (!scrubActive) {
+                float slop = dp(14);
+                if (Math.abs(dx) <= slop || Math.abs(dx) <= Math.abs(dy)) return false;
+                long duration = player.getDuration();
+                if (duration <= 0 || duration == C.TIME_UNSET) {
+                    scrubTracking = false;
+                    return false;
+                }
+                scrubActive = true;
+                main.removeCallbacks(hideScrubLabel);
+            }
+            long duration = player.getDuration();
+            if (duration <= 0 || duration == C.TIME_UNSET) return true;
+            long delta = Math.round(duration * (event.getX() - scrubDownX)
+                / (target.getWidth() * 1.5d));
+            scrubTargetMs = Math.max(0, Math.min(duration, scrubStartMs + delta));
+            scrubLabel.setText((delta >= 0 ? "+" : "−") + clockMs(Math.abs(delta))
+                + "     " + clockMs(scrubTargetMs) + " / " + clockMs(duration));
+            scrubLabel.setVisibility(android.view.View.VISIBLE);
+            scrubLabel.bringToFront();
+            if (controlsActions != null) controlsActions.bringToFront();
+            if (speedControls != null && speedControls.getVisibility() == android.view.View.VISIBLE)
+                speedControls.bringToFront();
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            boolean committed = scrubActive && action == MotionEvent.ACTION_UP;
+            scrubTracking = false;
+            scrubActive = false;
+            if (committed) {
+                player.seekTo(scrubTargetMs);
+                main.removeCallbacks(hideScrubLabel);
+                main.postDelayed(hideScrubLabel, 1200);
+            } else if (scrubLabel != null) {
+                scrubLabel.setVisibility(android.view.View.GONE);
+            }
+            return committed;
+        }
+        return scrubActive;
+    }
+
+    private String clockMs(long millis) {
+        long seconds = Math.max(0, millis / 1000L);
+        return String.format(Locale.ROOT, "%02d:%02d:%02d",
+            seconds / 3600L, (seconds / 60L) % 60L, seconds % 60L);
     }
 
     private void hidePlayerTabs() {
