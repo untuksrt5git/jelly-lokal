@@ -91,12 +91,14 @@ public final class JellyfinPlayerActivity extends Activity {
             actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             actions.addView(action("Audio", () -> chooseTrack(C.TRACK_TYPE_AUDIO)));
             actions.addView(action("Subtitle", () -> chooseTrack(C.TRACK_TYPE_TEXT)));
+            actions.addView(action("More to Watch", this::loadMoreToWatch));
             FrameLayout.LayoutParams actionLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
             actionLp.setMargins(0, dp(10), dp(10), 0);
             root.addView(actions, actionLp);
             setContentView(root);
             view.setPlayer(player);
             MediaItem mediaItem = buildMediaItem(url);
+            setTitle("Jelly Lokal · " + getIntent().getStringExtra("jellyfinTitle"));
             player.setMediaItem(mediaItem);
             player.addListener(new Player.Listener() {
                 @Override public void onPlaybackStateChanged(int playbackState) {
@@ -162,6 +164,137 @@ public final class JellyfinPlayerActivity extends Activity {
         }
         builder.setSubtitleConfigurations(external);
         return builder.build();
+    }
+
+    /** Recommendations are fetched from this Jellyfin server only; no StreamHub catalogue is consulted. */
+    private void loadMoreToWatch() {
+        if (server == null || userId == null || token == null) return;
+        Toast.makeText(this, "Loading Jellyfin recommendations…", Toast.LENGTH_SHORT).show();
+        App.io.execute(() -> {
+            try {
+                JSONObject response = requestJson("GET", "/Users/" + Uri.encode(userId)
+                    + "/Items?Recursive=true&IncludeItemTypes=Movie&SortBy=Random&Limit=60"
+                    + "&Fields=Overview%2CProductionYear%2CRunTimeTicks%2CUserData", null);
+                JSONArray items = response.optJSONArray("Items");
+                ArrayList<JSONObject> picks = new ArrayList<>();
+                java.util.HashSet<String> seen = new java.util.HashSet<>();
+                if (items != null) for (int i = 0; i < items.length() && picks.size() < 40; i++) {
+                    JSONObject item = items.optJSONObject(i);
+                    if (item == null) continue;
+                    String id = item.optString("Id", "");
+                    if (id.isEmpty() || id.equals(itemId) || !seen.add(id)) continue;
+                    picks.add(item);
+                }
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (picks.isEmpty()) {
+                        Toast.makeText(this, "No more Jellyfin videos to recommend", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    String[] labels = new String[picks.size()];
+                    for (int i = 0; i < picks.size(); i++) {
+                        JSONObject item = picks.get(i);
+                        String year = item.optString("ProductionYear", "");
+                        labels[i] = item.optString("Name", "Jellyfin item") + (year.isEmpty() ? "" : " · " + year);
+                    }
+                    new AlertDialog.Builder(this).setTitle("MORE TO WATCH · JELLYFIN")
+                        .setItems(labels, (dialog, which) -> playRecommendation(picks.get(which)))
+                        .setNegativeButton("Close", null).show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (!isFinishing()) Toast.makeText(this, "Jellyfin recommendations failed: "
+                        + error.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void playRecommendation(JSONObject selected) {
+        String nextItemId = selected.optString("Id", "");
+        String nextTitle = selected.optString("Name", "Jellyfin");
+        if (nextItemId.isEmpty()) return;
+        Toast.makeText(this, "Preparing " + nextTitle + "…", Toast.LENGTH_SHORT).show();
+        App.io.execute(() -> {
+            try {
+                JSONObject userData = selected.optJSONObject("UserData");
+                long resumeTicks = userData == null ? 0 : userData.optLong("PlaybackPositionTicks", 0);
+                long runtimeTicks = selected.optLong("RunTimeTicks", 0);
+                if (userData != null && userData.optBoolean("Played", false)) resumeTicks = 0;
+                if (runtimeTicks > 0 && resumeTicks >= runtimeTicks - 300000000L) resumeTicks = 0;
+                JSONObject playback = requestJson("POST", "/Items/" + Uri.encode(nextItemId)
+                    + "/PlaybackInfo?UserId=" + Uri.encode(userId),
+                    new JSONObject().put("UserId", userId).put("StartTimeTicks", Math.max(0, resumeTicks)));
+                JSONArray sources = playback.optJSONArray("MediaSources");
+                if (sources == null || sources.length() == 0) throw new IOException("Jellyfin returned no media source");
+                JSONObject source = JellyfinPlayback.selectSource(sources);
+                String streamUrl = JellyfinPlayback.streamUrl(server, nextItemId, token, source);
+                JSONArray media = source.optJSONArray("MediaStreams");
+                if (media == null) media = new JSONArray();
+                final String nextUrl = streamUrl;
+                final String sourceId = source.optString("Id", "");
+                final String method = JellyfinPlayback.playMethod(source);
+                final String sessionId = playback.optString("PlaySessionId", "");
+                final String mediaJson = media.toString();
+                final long startMs = Math.max(0, resumeTicks / 10000L);
+                runOnUiThread(() -> {
+                    Intent next = new Intent(this, JellyfinPlayerActivity.class);
+                    next.putExtra("jellyfinServer", server);
+                    next.putExtra("jellyfinToken", token);
+                    next.putExtra("jellyfinUrl", nextUrl);
+                    next.putExtra("jellyfinUserId", userId);
+                    next.putExtra("jellyfinItemId", nextItemId);
+                    next.putExtra("jellyfinMediaSourceId", sourceId);
+                    next.putExtra("jellyfinPlayMethod", method);
+                    next.putExtra("jellyfinPlaySessionId", sessionId);
+                    next.putExtra("jellyfinMediaStreams", mediaJson);
+                    next.putExtra("jellyfinResumeMs", startMs);
+                    next.putExtra("jellyfinTitle", nextTitle);
+                    startActivity(next);
+                    finish();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (!isFinishing()) Toast.makeText(this, "Jellyfin playback failed: "
+                        + error.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private JSONObject requestJson(String method, String path, JSONObject body) throws Exception {
+        URL endpoint = new URL(server + path);
+        JellyfinNetworkPolicy.validate(this, endpoint);
+        HttpURLConnection connection = JellyfinNetworkPolicy.openConnection(this, endpoint);
+        try {
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(9000);
+            connection.setReadTimeout(15000);
+            connection.setRequestMethod(method);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("X-Emby-Token", token);
+            connection.setRequestProperty("Authorization", "MediaBrowser Client=\"JellyLokal\", Device=\"Android\", DeviceId=\"JellyLokal-Android\", Version=\"0.1\", Token=\"" + token + "\"");
+            if (body != null) {
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json");
+                try (java.io.OutputStream out = connection.getOutputStream()) {
+                    out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new IOException("Jellyfin HTTP " + status);
+            try (java.io.InputStream in = connection.getInputStream();
+                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192]; int count;
+                while ((count = in.read(buffer)) != -1) {
+                    if (out.size() + count > 2 * 1024 * 1024) throw new IOException("Jellyfin response is too large");
+                    out.write(buffer, 0, count);
+                }
+                return new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
+            }
+        } finally {
+            connection.disconnect();
+        }
     }
 
     private TextView action(String label, Runnable run) {
