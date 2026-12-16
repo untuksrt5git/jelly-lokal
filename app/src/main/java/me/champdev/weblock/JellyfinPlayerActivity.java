@@ -49,7 +49,10 @@ public final class JellyfinPlayerActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable progressTick = new Runnable() {
         @Override public void run() {
-            if (player != null && started && !stopped) reportSession("Progress");
+            if (player != null && !stopped) {
+                if (started) reportSession("Progress");
+                else if (!startPending) reportSession("Playing");
+            }
             if (!stopped) main.postDelayed(this, 15000);
         }
     };
