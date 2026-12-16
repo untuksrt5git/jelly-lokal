@@ -238,14 +238,6 @@ public final class JellyfinPlayerActivity extends Activity {
             updatePlaybackSpeedButtons();
             setContentView(root);
             view.setPlayer(player);
-            // Keep Jellyfin's native transport HUD and StreamHub-style action rails in sync.
-            view.setControllerVisibilityListener(visibility -> {
-                if (visibility == android.view.View.VISIBLE) {
-                    if (controlsHidden) showPlayerTabs();
-                } else if (!controlsHidden) {
-                    hidePlayerTabs();
-                }
-            });
             // Match StreamHub: horizontal drag previews a target position, then commits on release.
             // Keep the top action chips and right-side speed rail clickable by excluding their zones.
             view.setOnTouchListener((target, event) -> handleSeekGesture(target, event));
@@ -474,13 +466,13 @@ public final class JellyfinPlayerActivity extends Activity {
         main.removeCallbacks(autoHidePlayerTabs);
         controlsHidden = true;
         applyPlayerControlsVisibility(false, false);
-        if (view != null && view.isControllerVisible()) view.hideController();
+        if (view != null) view.hideController();
     }
 
     private void showPlayerTabs() {
         controlsHidden = false;
         applyPlayerControlsVisibility(true, true);
-        if (view != null && !view.isControllerVisible()) view.showController();
+        if (view != null) view.showController();
         main.removeCallbacks(autoHidePlayerTabs);
         main.postDelayed(autoHidePlayerTabs, 3500);
     }
