@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -41,6 +43,8 @@ import java.util.concurrent.Executors;
 public final class JellyfinPlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView view;
+    private FrameLayout rootView;
+    private android.view.View recommendationPanel;
     private String server, token, userId, itemId, mediaSourceId, playSessionId, playMethod;
     private JSONArray streams = new JSONArray();
     private long resumeMs;
@@ -85,6 +89,7 @@ public final class JellyfinPlayerActivity extends Activity {
             view = new PlayerView(this);
             view.setUseController(true);
             FrameLayout root = new FrameLayout(this);
+            rootView = root;
             root.setBackgroundColor(Color.BLACK);
             root.addView(view, new FrameLayout.LayoutParams(-1, -1));
             LinearLayout actions = new LinearLayout(this);
@@ -192,15 +197,7 @@ public final class JellyfinPlayerActivity extends Activity {
                         Toast.makeText(this, "No more Jellyfin videos to recommend", Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    String[] labels = new String[picks.size()];
-                    for (int i = 0; i < picks.size(); i++) {
-                        JSONObject item = picks.get(i);
-                        String year = item.optString("ProductionYear", "");
-                        labels[i] = item.optString("Name", "Jellyfin item") + (year.isEmpty() ? "" : " · " + year);
-                    }
-                    new AlertDialog.Builder(this).setTitle("MORE TO WATCH · JELLYFIN")
-                        .setItems(labels, (dialog, which) -> playRecommendation(picks.get(which)))
-                        .setNegativeButton("Close", null).show();
+                    showRecommendationShelf(picks);
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
@@ -208,6 +205,125 @@ public final class JellyfinPlayerActivity extends Activity {
                         + error.getMessage(), Toast.LENGTH_LONG).show();
                 });
             }
+        });
+    }
+
+    private void showRecommendationShelf(List<JSONObject> picks) {
+        if (rootView == null) return;
+        if (recommendationPanel != null) rootView.removeView(recommendationPanel);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(0, dp(10), 0, dp(12));
+        panel.setBackground(new android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0x9908111F, 0xEE08111F}));
+        LinearLayout heading = new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("MORE TO WATCH · JELLYFIN");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(15);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setPadding(dp(20), 0, dp(12), dp(4));
+        heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView close = new TextView(this);
+        close.setText("CLOSE  ×");
+        close.setTextColor(0xFF9CCFFF);
+        close.setTextSize(12);
+        close.setPadding(dp(12), dp(6), dp(18), dp(6));
+        close.setFocusable(true);
+        close.setOnClickListener(v -> {
+            if (recommendationPanel != null) rootView.removeView(recommendationPanel);
+            recommendationPanel = null;
+        });
+        heading.addView(close);
+        panel.addView(heading);
+        android.widget.HorizontalScrollView horizontal = new android.widget.HorizontalScrollView(this);
+        horizontal.setHorizontalScrollBarEnabled(false);
+        horizontal.setClipChildren(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setClipChildren(false);
+        row.setPadding(dp(18), dp(4), dp(18), dp(4));
+        for (int i = 0; i < picks.size(); i++) {
+            final JSONObject item = picks.get(i);
+            final String id = item.optString("Id", "");
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setFocusable(true);
+            card.setFocusableInTouchMode(App.tv);
+            FrameLayout art = new FrameLayout(this);
+            art.setBackground(Home.rounded(0xFF202A39, dp(9)));
+            art.setClipToOutline(true);
+            ImageView poster = new ImageView(this);
+            poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            art.addView(poster, new FrameLayout.LayoutParams(-1, -1));
+            loadRecommendationPoster(poster, id);
+            card.addView(art, new LinearLayout.LayoutParams(dp(94), dp(140)));
+            TextView name = new TextView(this);
+            String year = item.optString("ProductionYear", "");
+            name.setText(item.optString("Name", "Jellyfin item") + (year.isEmpty() ? "" : " · " + year));
+            name.setTextColor(Color.WHITE);
+            name.setTextSize(11);
+            name.setMaxLines(2);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.setPadding(dp(2), dp(5), dp(2), 0);
+            card.addView(name, new LinearLayout.LayoutParams(dp(94), -2));
+            android.graphics.drawable.GradientDrawable outline = Home.rounded(0, dp(9));
+            outline.setStroke(dp(2), 0xFF28B8FF);
+            card.setOnFocusChangeListener((v, focused) -> art.setForeground(focused ? outline : null));
+            card.setOnClickListener(v -> {
+                if (recommendationPanel != null) rootView.removeView(recommendationPanel);
+                recommendationPanel = null;
+                playRecommendation(item);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = dp(10);
+            row.addView(card, lp);
+        }
+        horizontal.addView(row);
+        panel.addView(horizontal);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        rootView.addView(panel, lp);
+        recommendationPanel = panel;
+        if (App.tv && row.getChildCount() > 0) row.getChildAt(0).requestFocus();
+    }
+
+    private void loadRecommendationPoster(ImageView target, String itemId) {
+        if (itemId == null || itemId.isEmpty()) return;
+        target.setTag(itemId);
+        App.io.execute(() -> {
+            Bitmap bitmap = null;
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL(server + "/Items/" + Uri.encode(itemId) + "/Images/Primary?maxWidth=240");
+                JellyfinNetworkPolicy.validateMedia(this, server, url.toExternalForm());
+                connection = JellyfinNetworkPolicy.openConnection(this, url);
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(7000);
+                connection.setReadTimeout(9000);
+                connection.setRequestProperty("X-Emby-Token", token);
+                connection.setRequestProperty("Accept", "image/*");
+                int status = connection.getResponseCode();
+                if (status < 200 || status >= 300) throw new IOException("Poster HTTP " + status);
+                try (java.io.InputStream in = connection.getInputStream();
+                     java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[8192]; int n;
+                    while ((n = in.read(buffer)) != -1) {
+                        if (out.size() + n > 3 * 1024 * 1024) throw new IOException("Poster exceeds 3 MB");
+                        out.write(buffer, 0, n);
+                    }
+                    byte[] bytes = out.toByteArray();
+                    bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            Bitmap result = bitmap;
+            runOnUiThread(() -> {
+                if (result != null && itemId.equals(target.getTag()) && !isFinishing() && !isDestroyed())
+                    target.setImageBitmap(result);
+            });
         });
     }
 
