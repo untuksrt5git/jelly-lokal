@@ -252,11 +252,12 @@ public final class JellyfinPlayerActivity extends Activity {
             if (gestureMode == 0) {
                 if (Math.abs(dx) <= slop && Math.abs(dy) <= slop) return false;
                 if (Math.abs(dy) > Math.abs(dx)) {
+                    // Match StreamHub: left half adjusts brightness; right half adjusts volume.
                     float x = scrubDownX;
-                    if (x < target.getWidth() * 0.45f) {
+                    if (x > dp(28) && x < target.getWidth() * 0.5f) {
                         gestureMode = 2;
                         gestureStartValue = currentBrightness();
-                    } else if (x > target.getWidth() * 0.55f && x < target.getWidth() - dp(76)) {
+                    } else if (x >= target.getWidth() * 0.5f && x < target.getWidth() - dp(76)) {
                         gestureMode = 3;
                         gestureStartValue = currentVolume();
                     } else {
@@ -266,8 +267,12 @@ public final class JellyfinPlayerActivity extends Activity {
                     scrubActive = true;
                     main.removeCallbacks(hideScrubLabel);
                 } else {
-                    if (player.isCurrentMediaItemLive() || scrubDownX <= dp(28) || scrubDownX >= target.getWidth() - dp(82)
-                            || scrubDownY <= dp(54) || scrubDownY >= target.getHeight() - dp(44)) {
+                    // Seek is reserved for the central 56% of the picture.
+                    if (player.isCurrentMediaItemLive()
+                            || scrubDownX < target.getWidth() * 0.22f
+                            || scrubDownX > target.getWidth() * 0.78f
+                            || scrubDownY < target.getHeight() * 0.22f
+                            || scrubDownY > target.getHeight() * 0.78f) {
                         scrubTracking = false;
                         return false;
                     }
@@ -280,6 +285,11 @@ public final class JellyfinPlayerActivity extends Activity {
                     scrubActive = true;
                     main.removeCallbacks(hideScrubLabel);
                 }
+                // Cancel the original DOWN so PlayerView cannot mistake this drag for a tap.
+                MotionEvent cancel = MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                target.onTouchEvent(cancel);
+                cancel.recycle();
             }
             if (gestureMode == 1) {
                 long duration = player.getDuration();
