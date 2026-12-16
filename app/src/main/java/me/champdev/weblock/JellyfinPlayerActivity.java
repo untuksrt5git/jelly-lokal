@@ -44,7 +44,7 @@ public final class JellyfinPlayerActivity extends Activity {
     private JSONArray streams = new JSONArray();
     private long resumeMs;
     private int audioStreamIndex = -2, subtitleStreamIndex = -2; // -1=Off, -2=unknown/unmapped
-    private boolean started, startPending, stopped;
+    private volatile boolean started, startPending, stopped;
     private final ExecutorService reports = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable progressTick = new Runnable() {
@@ -384,7 +384,7 @@ public final class JellyfinPlayerActivity extends Activity {
 
     @Override protected void onDestroy() {
         main.removeCallbacks(progressTick);
-        if (player != null && started && !stopped) reportSession("Stopped");
+        if (started || startPending) reportSession("Stopped");
         else reports.shutdown();
         if (view != null) view.setPlayer(null);
         if (player != null) { player.release(); player = null; }
