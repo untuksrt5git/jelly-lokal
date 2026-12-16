@@ -14,7 +14,7 @@
         android:supportsRtl="true"
         android:theme="@style/JellyLokalTheme"
         android:usesCleartextTraffic="true">
-        <activity android:name=".JellyfinPlayerActivity" android:exported="false" android:screenOrientation="fullUser" />
+        <activity android:name=".JellyfinPlayerActivity" android:exported="false" android:screenOrientation="fullUser" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode" />
         <activity android:name=".JellyfinActivity" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
