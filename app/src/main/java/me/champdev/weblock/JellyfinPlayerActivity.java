@@ -87,6 +87,11 @@ public final class JellyfinPlayerActivity extends Activity {
             player = new ExoPlayer.Builder(this)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(data))
                 .build();
+            player.setAudioAttributes(new androidx.media3.common.AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(), true);
+            player.setHandleAudioBecomingNoisy(true);
             view = new PlayerView(this);
             view.setUseController(true);
             FrameLayout root = new FrameLayout(this);
