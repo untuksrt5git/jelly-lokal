@@ -89,6 +89,18 @@ public final class JellyfinActivity extends Activity {
         else connectionDialog();
     }
 
+    @Override public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Rebuild the native layout using the new available width/height. This
+        // refreshes the Browse control and the poster column count without
+        // discarding the active library filters or restarting the Activity.
+        int scrollY = libraryScroll == null ? 0 : libraryScroll.getScrollY();
+        build();
+        loadLibrary();
+        final int restoreY = scrollY;
+        if (libraryScroll != null) libraryScroll.post(() -> libraryScroll.scrollTo(0, restoreY));
+    }
+
     int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     boolean landscapePhone() { return !App.tv && getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE; }
     boolean compactPhoneLayout() { return landscapePhone() && getResources().getDisplayMetrics().heightPixels / getResources().getDisplayMetrics().density < 500f; }
@@ -175,7 +187,8 @@ public final class JellyfinActivity extends Activity {
             controls.setVisibility(show ? android.view.View.VISIBLE : android.view.View.GONE);
             menu.setText(show ? "✕  Hide" : "☰  Browse");
         });
-        if (autoHideControls) header.addView(menu);
+        // Keep Browse available in every orientation and on the first render.
+        header.addView(menu);
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
