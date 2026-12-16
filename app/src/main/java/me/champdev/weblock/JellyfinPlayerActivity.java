@@ -414,25 +414,40 @@ public final class JellyfinPlayerActivity extends Activity {
                 JSONObject playable = selected;
                 String selectedType = selected.optString("Type", "");
                 if ("Series".equalsIgnoreCase(selectedType)) {
-                    JSONObject episodeResponse = requestJson("GET", "/Shows/" + Uri.encode(selectedId)
-                        + "/Episodes?UserId=" + Uri.encode(userId)
-                        + "&Fields=UserData%2CRunTimeTicks&SortBy=ParentIndexNumber%2CIndexNumber&SortOrder=Ascending&Limit=100", null);
-                    JSONArray episodes = episodeResponse.optJSONArray("Items");
-                    if (episodes == null || episodes.length() == 0)
-                        throw new IOException("No playable episodes found for this series");
+                    // Page through long-running series instead of silently ignoring
+                    // unwatched episodes after the first 100 entries. Keep a hard cap
+                    // to avoid unbounded server responses and stop as soon as the
+                    // first unwatched episode is found in season/episode order.
                     JSONObject firstUnplayed = null;
                     JSONObject lastValid = null;
-                    for (int i = 0; i < episodes.length(); i++) {
-                        JSONObject episode = episodes.optJSONObject(i);
-                        if (episode == null || episode.optString("Id", "").isEmpty()) continue;
-                        lastValid = episode;
-                        JSONObject episodeData = episode.optJSONObject("UserData");
-                        if (episodeData == null || !episodeData.optBoolean("Played", false)) {
-                            firstUnplayed = episode;
-                            break;
+                    int startIndex = 0;
+                    final int pageSize = 100;
+                    final int maxEpisodes = 2000;
+                    while (startIndex < maxEpisodes && firstUnplayed == null) {
+                        JSONObject episodeResponse = requestJson("GET", "/Shows/" + Uri.encode(selectedId)
+                            + "/Episodes?UserId=" + Uri.encode(userId)
+                            + "&Fields=UserData%2CRunTimeTicks&SortBy=ParentIndexNumber%2CIndexNumber"
+                            + "&SortOrder=Ascending&StartIndex=" + startIndex
+                            + "&Limit=" + pageSize, null);
+                        JSONArray page = episodeResponse.optJSONArray("Items");
+                        if (page == null || page.length() == 0) break;
+                        for (int i = 0; i < page.length(); i++) {
+                            JSONObject episode = page.optJSONObject(i);
+                            if (episode == null || episode.optString("Id", "").isEmpty()) continue;
+                            lastValid = episode;
+                            JSONObject episodeData = episode.optJSONObject("UserData");
+                            if (episodeData == null || !episodeData.optBoolean("Played", false)) {
+                                firstUnplayed = episode;
+                                break;
+                            }
                         }
+                        startIndex += page.length();
+                        int total = episodeResponse.optInt("TotalRecordCount", -1);
+                        if (page.length() < pageSize || (total >= 0 && startIndex >= total)) break;
                     }
                     playable = firstUnplayed != null ? firstUnplayed : lastValid;
+                    if (playable == null && startIndex >= maxEpisodes)
+                        throw new IOException("Series exceeds the safe episode scan limit (2000)");
                     if (playable == null) throw new IOException("No playable episodes found for this series");
                 }
                 String nextItemId = playable.optString("Id", "");
