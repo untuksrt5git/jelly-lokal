@@ -179,10 +179,22 @@ public final class JellyfinPlayerActivity extends Activity {
         Toast.makeText(this, "Loading Jellyfin recommendations…", Toast.LENGTH_SHORT).show();
         App.io.execute(() -> {
             try {
-                JSONObject response = requestJson("GET", "/Users/" + Uri.encode(userId)
-                    + "/Items?Recursive=true&IncludeItemTypes=Movie&SortBy=Random&Limit=60"
-                    + "&Fields=Overview%2CProductionYear%2CRunTimeTicks%2CUserData", null);
-                JSONArray items = response.optJSONArray("Items");
+                String fields = "Fields=Overview%2CProductionYear%2CRunTimeTicks%2CUserData";
+                JSONArray items = null;
+                // Prefer server-provided similar titles; fall back to a shuffled
+                // library shelf on Jellyfin versions that do not expose Similar.
+                try {
+                    JSONObject similar = requestJson("GET", "/Items/" + Uri.encode(itemId)
+                        + "/Similar?UserId=" + Uri.encode(userId) + "&Limit=60&" + fields, null);
+                    items = similar.optJSONArray("Items");
+                } catch (Exception unsupportedSimilar) {
+                    android.util.Log.d("JellyLokal", "Similar endpoint unavailable; using library fallback");
+                }
+                if (items == null || items.length() == 0) {
+                    JSONObject response = requestJson("GET", "/Users/" + Uri.encode(userId)
+                        + "/Items?Recursive=true&IncludeItemTypes=Movie&SortBy=Random&Limit=60&" + fields, null);
+                    items = response.optJSONArray("Items");
+                }
                 ArrayList<JSONObject> picks = new ArrayList<>();
                 java.util.HashSet<String> seen = new java.util.HashSet<>();
                 if (items != null) for (int i = 0; i < items.length() && picks.size() < 40; i++) {
