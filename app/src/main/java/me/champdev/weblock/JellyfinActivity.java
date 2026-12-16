@@ -671,8 +671,7 @@ public final class JellyfinActivity extends Activity {
                 runOnUiThread(() -> {
                     Intent intent = new Intent(this, JellyfinPlayerActivity.class);
                     intent.putExtra("jellyfinServer", server);
-                    intent.putExtra("jellyfinToken", token);
-                    intent.putExtra("jellyfinUrl", streamUrl);
+                                intent.putExtra("jellyfinUrl", streamUrl);
                     intent.putExtra("jellyfinUserId", userId);
                     intent.putExtra("jellyfinItemId", itemId);
                     intent.putExtra("jellyfinMediaSourceId", sourceId);
