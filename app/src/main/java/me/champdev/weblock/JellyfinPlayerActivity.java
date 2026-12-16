@@ -253,7 +253,7 @@ public final class JellyfinPlayerActivity extends Activity {
                 }
                 if (items == null || items.length() == 0) {
                     JSONObject response = requestJson("GET", "/Users/" + Uri.encode(userId)
-                        + "/Items?Recursive=true&IncludeItemTypes=Movie&SortBy=Random&Limit=60&" + fields, null);
+                        + "/Items?Recursive=true&IncludeItemTypes=Movie%2CSeries&SortBy=Random&Limit=60&" + fields, null);
                     items = response.optJSONArray("Items");
                 }
                 ArrayList<JSONObject> picks = new ArrayList<>();
