@@ -1,61 +1,391 @@
 package me.champdev.weblock;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
 import androidx.media3.common.Player;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.Tracks;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.PlayerView;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/** Dedicated Jellyfin playback surface. StreamHub's shared player is not imported. */
+/** Dedicated Jellyfin playback surface; no dependency on StreamHub's shared player. */
 public final class JellyfinPlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView view;
+    private String server, token, userId, itemId, mediaSourceId, playSessionId, playMethod;
+    private JSONArray streams = new JSONArray();
     private long resumeMs;
+    private int audioStreamIndex = -2, subtitleStreamIndex = -2; // -1=Off, -2=unknown/unmapped
+    private boolean started, startPending, stopped;
+    private final ExecutorService reports = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable progressTick = new Runnable() {
+        @Override public void run() {
+            if (player != null && started && !stopped) reportSession("Progress");
+            if (!stopped) main.postDelayed(this, 15000);
+        }
+    };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        String server = getIntent().getStringExtra("jellyfinServer");
-        String token = getIntent().getStringExtra("jellyfinToken");
+        server = getIntent().getStringExtra("jellyfinServer");
+        token = getIntent().getStringExtra("jellyfinToken");
+        userId = getIntent().getStringExtra("jellyfinUserId");
+        itemId = getIntent().getStringExtra("jellyfinItemId");
+        mediaSourceId = getIntent().getStringExtra("jellyfinMediaSourceId");
+        playSessionId = getIntent().getStringExtra("jellyfinPlaySessionId");
+        playMethod = getIntent().getStringExtra("jellyfinPlayMethod");
         String url = getIntent().getStringExtra("jellyfinUrl");
         resumeMs = Math.max(0, getIntent().getLongExtra("jellyfinResumeMs", 0));
-        if (server == null || token == null || url == null) {
+        try { streams = new JSONArray(getIntent().getStringExtra("jellyfinMediaStreams")); }
+        catch (Exception ignored) { streams = new JSONArray(); }
+        if (server == null || token == null || url == null || itemId == null || userId == null) {
             finish();
             return;
         }
-        view = new PlayerView(this);
-        view.setUseController(true);
-        setContentView(view);
         try {
             JellyfinNetworkPolicy.validateMedia(this, server, url);
             JellyfinHttpDataSource.Factory data = new JellyfinHttpDataSource.Factory(this, server, token);
             player = new ExoPlayer.Builder(this)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(data))
                 .build();
+            view = new PlayerView(this);
+            view.setUseController(true);
+            FrameLayout root = new FrameLayout(this);
+            root.setBackgroundColor(Color.BLACK);
+            root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            actions.addView(action("Audio", () -> chooseTrack(C.TRACK_TYPE_AUDIO)));
+            actions.addView(action("Subtitle", () -> chooseTrack(C.TRACK_TYPE_TEXT)));
+            FrameLayout.LayoutParams actionLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+            actionLp.setMargins(0, dp(10), dp(10), 0);
+            root.addView(actions, actionLp);
+            setContentView(root);
             view.setPlayer(player);
-            player.setMediaItem(MediaItem.fromUri(url));
+            MediaItem mediaItem = buildMediaItem(url);
+            player.setMediaItem(mediaItem);
+            player.addListener(new Player.Listener() {
+                @Override public void onPlaybackStateChanged(int playbackState) {
+                    if (playbackState == Player.STATE_READY) {
+                        syncTrackIndexes();
+                        if (!started && !startPending) reportSession("Playing");
+                        main.removeCallbacks(progressTick);
+                        main.postDelayed(progressTick, 15000);
+                    }
+                    if (playbackState == Player.STATE_ENDED && started) reportSession("Stopped");
+                }
+                @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+                    if (started && !stopped) reportSession("Progress");
+                }
+                @Override public void onTracksChanged(Tracks tracks) {
+                    syncTrackIndexes();
+                }
+                @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,
+                        Player.PositionInfo newPosition, int reason) {
+                    if (started && !stopped) reportSession("Progress");
+                }
+            });
             player.prepare();
             player.seekTo(resumeMs);
             player.play();
         } catch (Exception e) {
-            android.widget.Toast.makeText(this, "Jellyfin playback blocked: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Jellyfin playback blocked: " + e.getMessage(), Toast.LENGTH_LONG).show();
             finish();
         }
     }
 
-    @Override protected void onStop() {
-        if (player != null) {
-            resumeMs = Math.max(0, player.getCurrentPosition());
-            player.pause();
+    private MediaItem buildMediaItem(String url) throws Exception {
+        MediaItem.Builder builder = new MediaItem.Builder().setUri(url);
+        ArrayList<MediaItem.SubtitleConfiguration> external = new ArrayList<>();
+        for (int i = 0; i < streams.length(); i++) {
+            JSONObject stream = streams.optJSONObject(i);
+            if (stream == null || !"Subtitle".equalsIgnoreCase(stream.optString("Type"))
+                    || !stream.optBoolean("IsExternal", false)) continue;
+            int index = stream.optInt("Index", -1);
+            if (index < 0) continue;
+            String codec = stream.optString("Codec", "").toLowerCase(Locale.ROOT);
+            String ext = codec.contains("ass") ? "ass" : codec.contains("ssa") ? "ssa"
+                : codec.contains("vtt") ? "vtt" : codec.contains("subrip") ? "srt" : "srt";
+            String delivery = stream.optString("DeliveryUrl", "").trim();
+            if (delivery.isEmpty() && mediaSourceId != null && !mediaSourceId.isEmpty())
+                delivery = "/Videos/" + Uri.encode(itemId) + "/" + Uri.encode(mediaSourceId)
+                    + "/Subtitles/" + index + "/0/Stream." + ext;
+            if (delivery.isEmpty()) continue;
+            URL subtitle = delivery.matches("(?i)^https?://.*")
+                ? new URL(delivery) : new URL(new URL(server.endsWith("/") ? server : server + "/"), delivery);
+            JellyfinNetworkPolicy.validateMedia(this, server, subtitle.toExternalForm());
+            String mime = codec.contains("ass") || codec.contains("ssa") || ext.equals("ass") || ext.equals("ssa")
+                ? MimeTypes.TEXT_SSA : ext.equals("vtt") ? MimeTypes.TEXT_VTT : MimeTypes.APPLICATION_SUBRIP;
+            String language = stream.optString("Language", "").trim();
+            if (language.isEmpty() || "null".equalsIgnoreCase(language)) language = "und";
+            String label = subtitleLabel(stream, index);
+            int flags = (stream.optBoolean("IsDefault", false) ? C.SELECTION_FLAG_DEFAULT : 0)
+                | (stream.optBoolean("IsForced", false) ? C.SELECTION_FLAG_FORCED : 0);
+            MediaItem.SubtitleConfiguration.Builder sub = new MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.toString()))
+                .setId("jellyfin-" + index).setMimeType(mime).setLabel(label).setSelectionFlags(flags);
+            if (!"und".equals(language)) sub.setLanguage(language);
+            external.add(sub.build());
         }
+        builder.setSubtitleConfigurations(external);
+        return builder.build();
+    }
+
+    private TextView action(String label, Runnable run) {
+        TextView v = new TextView(this);
+        v.setText(label);
+        v.setTextColor(Color.WHITE);
+        v.setTextSize(12);
+        v.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        v.setGravity(Gravity.CENTER);
+        v.setPadding(dp(12), dp(8), dp(12), dp(8));
+        v.setBackground(Home.rounded(0xCC172438, dp(9)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(38));
+        lp.setMargins(dp(4), 0, dp(4), 0);
+        v.setLayoutParams(lp);
+        v.setFocusable(true);
+        v.setOnClickListener(w -> run.run());
+        return v;
+    }
+
+    private void chooseTrack(int type) {
+        if (player == null) return;
+        ArrayList<String> labels = new ArrayList<>();
+        ArrayList<TrackSelectionOverride> overrides = new ArrayList<>();
+        if (type == C.TRACK_TYPE_TEXT) {
+            labels.add("Off");
+            overrides.add(null);
+        }
+        for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
+            if (group.getType() != type) continue;
+            for (int i = 0; i < group.length; i++) {
+                if (!group.isTrackSupported(i)) continue;
+                Format format = group.getTrackFormat(i);
+                labels.add(trackLabel(format, labels.size()));
+                overrides.add(new TrackSelectionOverride(group.getMediaTrackGroup(), i));
+            }
+        }
+        if (labels.isEmpty() || (type == C.TRACK_TYPE_AUDIO && labels.isEmpty())) {
+            Toast.makeText(this, "No compatible tracks", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle(type == C.TRACK_TYPE_AUDIO ? "Audio track" : "Subtitle track")
+            .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                androidx.media3.common.TrackSelectionParameters.Builder params = player.getTrackSelectionParameters()
+                    .buildUpon().clearOverridesOfType(type);
+                if (overrides.get(which) == null) params.setTrackTypeDisabled(type, true);
+                else params.setTrackTypeDisabled(type, false).addOverride(overrides.get(which));
+                player.setTrackSelectionParameters(params.build());
+                if (type == C.TRACK_TYPE_AUDIO) {
+                    audioStreamIndex = overrides.get(which) == null ? -1
+                        : jellyfinIndexForFormat(type, overrides.get(which).mediaTrackGroup.getFormat(overrides.get(which).trackIndices.get(0)));
+                    if (audioStreamIndex < 0 && overrides.get(which) != null) audioStreamIndex = -2;
+                } else {
+                    subtitleStreamIndex = overrides.get(which) == null ? -1
+                        : jellyfinIndexForFormat(type, overrides.get(which).mediaTrackGroup.getFormat(overrides.get(which).trackIndices.get(0)));
+                    if (subtitleStreamIndex < 0 && overrides.get(which) != null) subtitleStreamIndex = -2;
+                }
+                if (started) reportSession("Progress");
+            }).show();
+    }
+
+    private String trackLabel(Format f, int number) {
+        String label = f.label == null ? "" : f.label.trim();
+        String language = f.language == null ? "" : f.language;
+        String codec = f.sampleMimeType == null ? "" : f.sampleMimeType;
+        String out = label.isEmpty() ? language : label;
+        if (out.isEmpty()) out = codec;
+        if (out.isEmpty()) out = "Track " + number;
+        if (f.channelCount > 0 && f.channelCount > 1) out += " · " + f.channelCount + "ch";
+        return out;
+    }
+
+    private String subtitleLabel(JSONObject stream, int index) {
+        for (String key : new String[]{"DisplayTitle", "Title", "Language", "Codec", "Format"}) {
+            String value = stream.optString(key, "").trim();
+            if (!value.isEmpty() && !"null".equalsIgnoreCase(value) && !"und".equalsIgnoreCase(value)) return value;
+        }
+        return "Subtitle #" + index + (stream.optBoolean("IsExternal", false) ? " · External" : " · Internal");
+    }
+
+    private String normalized(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim();
+    }
+
+    private int jellyfinIndexForFormat(int type, Format format) {
+        String wanted = type == C.TRACK_TYPE_AUDIO ? "Audio" : "Subtitle";
+        String id = format.id == null ? "" : format.id.trim();
+        String language = format.language == null ? "" : androidx.media3.common.util.Util.normalizeLanguageCode(format.language);
+        ArrayList<JSONObject> candidates = new ArrayList<>();
+        for (int i = 0; i < streams.length(); i++) {
+            JSONObject stream = streams.optJSONObject(i);
+            if (stream == null || !wanted.equalsIgnoreCase(stream.optString("Type"))) continue;
+            int index = stream.optInt("Index", -1);
+            if (index < 0) continue;
+            String sid = stream.optString("Id", "");
+            if (!id.isEmpty() && (id.equals(String.valueOf(index)) || id.equals("jellyfin-" + index) || id.equals(sid))) return index;
+            String sl = stream.optString("Language", "");
+            if (language.isEmpty() || (!sl.isEmpty()
+                    && androidx.media3.common.util.Util.normalizeLanguageCode(sl).equals(language))) candidates.add(stream);
+        }
+        if (candidates.size() == 1) return candidates.get(0).optInt("Index", -1);
+        if (candidates.isEmpty()) return -1;
+        String label = normalized(format.label);
+        if (!label.isEmpty()) {
+            ArrayList<JSONObject> byLabel = new ArrayList<>();
+            for (JSONObject s : candidates) {
+                String display = normalized(s.optString("DisplayTitle", ""));
+                String title = normalized(s.optString("Title", ""));
+                if (label.equals(display) || label.equals(title)) byLabel.add(s);
+            }
+            if (byLabel.size() == 1) return byLabel.get(0).optInt("Index", -1);
+            if (!byLabel.isEmpty()) candidates = byLabel;
+        }
+        if (type == C.TRACK_TYPE_AUDIO && format.channelCount > 0) {
+            ArrayList<JSONObject> byChannels = new ArrayList<>();
+            for (JSONObject s : candidates) if (s.optInt("Channels", -1) == format.channelCount) byChannels.add(s);
+            if (byChannels.size() == 1) return byChannels.get(0).optInt("Index", -1);
+            if (!byChannels.isEmpty()) candidates = byChannels;
+        }
+        if (type == C.TRACK_TYPE_AUDIO && format.bitrate > 0) {
+            ArrayList<JSONObject> byBitrate = new ArrayList<>();
+            for (JSONObject s : candidates) {
+                int bitrate = s.optInt("BitRate", -1);
+                if (bitrate > 0 && Math.abs((long) bitrate - format.bitrate) <= Math.max(16000L, format.bitrate / 10L)) byBitrate.add(s);
+            }
+            if (byBitrate.size() == 1) return byBitrate.get(0).optInt("Index", -1);
+            if (!byBitrate.isEmpty()) candidates = byBitrate;
+        }
+        if (format.sampleMimeType != null) {
+            String mime = normalized(format.sampleMimeType);
+            ArrayList<JSONObject> byCodec = new ArrayList<>();
+            for (JSONObject s : candidates) if (mime.contains(normalized(s.optString("Codec", "")))) byCodec.add(s);
+            if (byCodec.size() == 1) return byCodec.get(0).optInt("Index", -1);
+        }
+        return -1; // ambiguous duplicate-language tracks are never guessed
+    }
+
+    private void syncTrackIndexes() {
+        if (player == null) return;
+        int audio = -1, subtitle = -1;
+        boolean hasAudio = false, hasSubtitle = false;
+        for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
+            int type = group.getType();
+            if (type != C.TRACK_TYPE_AUDIO && type != C.TRACK_TYPE_TEXT) continue;
+            for (int i = 0; i < group.length; i++) {
+                if (!group.isTrackSelected(i)) continue;
+                int mapped = jellyfinIndexForFormat(type, group.getTrackFormat(i));
+                if (type == C.TRACK_TYPE_AUDIO && !hasAudio) { hasAudio = true; audio = mapped >= 0 ? mapped : -2; }
+                if (type == C.TRACK_TYPE_TEXT && !hasSubtitle) { hasSubtitle = true; subtitle = mapped >= 0 ? mapped : -2; }
+            }
+        }
+        audioStreamIndex = hasAudio ? audio : -1;
+        subtitleStreamIndex = hasSubtitle ? subtitle : -1;
+    }
+
+    private void reportSession(String event) {
+        if (stopped || server == null || token == null || itemId == null) return;
+        if ("Playing".equals(event)) {
+            if (started || startPending) return;
+            startPending = true;
+        }
+        if ("Progress".equals(event) && !started && !startPending) return;
+        if ("Stopped".equals(event)) stopped = true;
+        final long position = player == null ? 0 : Math.max(0, player.getCurrentPosition()) * 10000L;
+        final long duration = player == null || player.getDuration() == C.TIME_UNSET ? 0 : Math.max(0, player.getDuration()) * 10000L;
+        final boolean paused = player == null || !player.getPlayWhenReady();
+        final int audioIndex = audioStreamIndex, subtitleIndex = subtitleStreamIndex;
+        reports.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                if (!"Playing".equals(event) && !started) return;
+                String endpoint = "Playing".equals(event) ? "/Sessions/Playing"
+                    : "Stopped".equals(event) ? "/Sessions/Playing/Stopped" : "/Sessions/Playing/Progress";
+                JSONObject body = new JSONObject().put("ItemId", itemId).put("PositionTicks", position)
+                    .put("PlayMethod", playMethod == null || playMethod.isEmpty() ? "DirectPlay" : playMethod)
+                    .put("IsPaused", paused).put("IsMuted", false).put("CanSeek", true);
+                if (audioIndex >= 0) body.put("AudioStreamIndex", audioIndex);
+                else if (audioIndex == -1) body.put("AudioStreamIndex", JSONObject.NULL);
+                if (subtitleIndex >= 0) body.put("SubtitleStreamIndex", subtitleIndex);
+                else if (subtitleIndex == -1) body.put("SubtitleStreamIndex", JSONObject.NULL);
+                if ("Playing".equals(event)) body.put("RepeatMode", "RepeatNone").put("PlaybackOrder", "Default");
+                if ("Stopped".equals(event)) body.put("Failed", false);
+                if (mediaSourceId != null && !mediaSourceId.isEmpty()) body.put("MediaSourceId", mediaSourceId);
+                if (playSessionId != null && !playSessionId.isEmpty()) body.put("PlaySessionId", playSessionId);
+                if (duration > 0) body.put("RunTimeTicks", duration);
+                URL endpointUrl = new URL(server + endpoint);
+                JellyfinNetworkPolicy.validate(this, endpointUrl);
+                connection = JellyfinNetworkPolicy.openConnection(this, endpointUrl);
+                connection.setInstanceFollowRedirects(false);
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(7000);
+                connection.setReadTimeout(7000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json");
+                connection.setRequestProperty("Accept", "application/json");
+                connection.setRequestProperty("X-Emby-Token", token);
+                connection.setRequestProperty("Authorization", "MediaBrowser Client=\"JellyLokal\", Device=\"Android\", DeviceId=\"JellyLokal-Android\", Version=\"0.1\", Token=\"" + token + "\"");
+                try (java.io.OutputStream out = connection.getOutputStream()) {
+                    out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                int response = connection.getResponseCode();
+                if (response >= 200 && response < 300 && "Playing".equals(event)) {
+                    started = true;
+                    startPending = false;
+                } else if ("Playing".equals(event)) {
+                    startPending = false;
+                }
+            } catch (Exception error) {
+                if ("Playing".equals(event)) startPending = false;
+                android.util.Log.w("JellyLokal", "Session report failed: " + error.getClass().getSimpleName());
+            } finally {
+                if (connection != null) connection.disconnect();
+                if ("Stopped".equals(event)) reports.shutdown();
+            }
+        });
+    }
+
+    private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+
+    @Override protected void onStop() {
+        if (player != null && started && !stopped) reportSession("Progress");
         super.onStop();
     }
 
     @Override protected void onDestroy() {
+        main.removeCallbacks(progressTick);
+        if (player != null && started && !stopped) reportSession("Stopped");
+        else reports.shutdown();
         if (view != null) view.setPlayer(null);
         if (player != null) { player.release(); player = null; }
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
