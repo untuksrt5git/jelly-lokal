@@ -358,7 +358,6 @@ public final class JellyfinPlayerActivity extends Activity {
                 runOnUiThread(() -> {
                     Intent next = new Intent(this, JellyfinPlayerActivity.class);
                     next.putExtra("jellyfinServer", server);
-                    next.putExtra("jellyfinToken", token);
                     next.putExtra("jellyfinUrl", nextUrl);
                     next.putExtra("jellyfinUserId", userId);
                     next.putExtra("jellyfinItemId", nextItemId);
