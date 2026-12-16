@@ -119,7 +119,7 @@ public final class JellyfinPlayerActivity extends Activity {
             speedControls.setGravity(Gravity.CENTER_VERTICAL);
             speedControls.setPadding(dp(5), dp(4), dp(5), dp(4));
             speedControls.setBackground(Home.rounded(0xCC08111F, dp(12)));
-            String[] speedLabels = new String[]{"1×", "1.5×", "2×"};
+            String[] speedLabels = new String[]{"1.0×", "1.5×", "2.0×"};
             for (int i = 0; i < playbackSpeeds.length; i++) {
                 final int speedIndex = i;
                 TextView speedButton = new TextView(this);
@@ -129,8 +129,8 @@ public final class JellyfinPlayerActivity extends Activity {
                 speedButton.setTextSize(13);
                 speedButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
                 speedButton.setGravity(Gravity.CENTER);
-                speedButton.setMinWidth(dp(46));
-                speedButton.setMinHeight(dp(38));
+                speedButton.setMinWidth(dp(52));
+                speedButton.setMinHeight(dp(48));
                 speedButton.setPadding(dp(9), dp(7), dp(9), dp(7));
                 speedButton.setFocusable(true);
                 speedButton.setClickable(true);
@@ -191,6 +191,7 @@ public final class JellyfinPlayerActivity extends Activity {
             if (button == null) continue;
             boolean selected = Math.abs(playbackSpeeds[i] - selectedPlaybackSpeed) < 0.01f;
             button.setTextColor(Color.WHITE);
+            button.setSelected(selected);
             button.setBackground(Home.rounded(selected ? 0xFF2368A8 : 0xFF26364B, dp(9)));
             button.setContentDescription("Playback speed " + playbackSpeeds[i] + " times"
                 + (selected ? ", selected" : ""));
