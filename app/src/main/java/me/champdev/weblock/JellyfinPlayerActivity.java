@@ -19,6 +19,7 @@ import android.media.AudioManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.media3.common.C;
@@ -53,7 +54,11 @@ public final class JellyfinPlayerActivity extends Activity {
     private final float[] playbackSpeeds = new float[]{1.0f, 1.5f, 2.0f, 3.0f};
     private final TextView[] playbackSpeedButtons = new TextView[4];
     private float selectedPlaybackSpeed = 1.0f;
-    private android.view.View controlsActions, speedControls;
+    private android.view.View controlsActions, speedControls, transportControls, timelineControls;
+    private SeekBar timelineSeek;
+    private TextView timelineCurrent, timelineTotal, playPauseButton;
+    private boolean timelineDragging;
+    private long pendingTimelineMs;
     private TextView showControlsButton, scrubLabel, fullscreenButton;
     private LinearLayout gestureIndicator;
     private TextView gestureIcon;
@@ -64,6 +69,12 @@ public final class JellyfinPlayerActivity extends Activity {
     private final Runnable miniSeekTick = new Runnable() {
         @Override public void run() {
             updateMiniSeek();
+            if (player != null && !stopped) main.postDelayed(this, 500);
+        }
+    };
+    private final Runnable hudTimelineTick = new Runnable() {
+        @Override public void run() {
+            updateTimeline();
             if (player != null && !stopped) main.postDelayed(this, 500);
         }
     };
@@ -131,7 +142,7 @@ public final class JellyfinPlayerActivity extends Activity {
                 .build(), true);
             player.setHandleAudioBecomingNoisy(true);
             view = new PlayerView(this);
-            view.setUseController(true);
+            view.setUseController(false);
             view.setControllerShowTimeoutMs(3500);
             view.setControllerHideOnTouch(true);
             // The player surface itself fills the display; FIT preserves the
@@ -197,6 +208,68 @@ public final class JellyfinPlayerActivity extends Activity {
             speedLp.setMargins(0, 0, dp(10), 0);
             root.addView(speedRail, speedLp);
 
+            // Custom StreamHub-style transport HUD: center skip/play controls and a full-width timeline.
+            LinearLayout transport = new LinearLayout(this);
+            transport.setOrientation(LinearLayout.HORIZONTAL);
+            transport.setGravity(Gravity.CENTER);
+            TextView back10 = transportButton("−10", dp(54), 46, () -> seekBy(-10000));
+            playPauseButton = transportButton("Ⅱ", dp(64), 54, this::togglePlayback);
+            TextView forward10 = transportButton("+10", dp(54), 46, () -> seekBy(10000));
+            transport.addView(back10);
+            transport.addView(playPauseButton);
+            transport.addView(forward10);
+            transportControls = transport;
+            root.addView(transport, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+            LinearLayout timeline = new LinearLayout(this);
+            timeline.setOrientation(LinearLayout.VERTICAL);
+            timeline.setPadding(dp(16), dp(16), dp(16), dp(8));
+            timeline.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00000000, 0xCC000000}));
+            LinearLayout timelineRow = new LinearLayout(this);
+            timelineRow.setGravity(Gravity.CENTER_VERTICAL);
+            timelineCurrent = new TextView(this);
+            timelineCurrent.setTextColor(Color.WHITE);
+            timelineCurrent.setTextSize(12);
+            timelineCurrent.setText("00:00");
+            timelineTotal = new TextView(this);
+            timelineTotal.setTextColor(Color.WHITE);
+            timelineTotal.setTextSize(12);
+            timelineTotal.setText("00:00");
+            timelineSeek = new SeekBar(this);
+            timelineSeek.setMax(1000);
+            timelineSeek.setPadding(dp(8), 0, dp(8), 0);
+            timelineSeek.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF4DA3FF));
+            timelineSeek.setThumbTintList(android.content.res.ColorStateList.valueOf(0xFF4DA3FF));
+            timelineSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                    if (fromUser && player != null) {
+                        long duration = player.getDuration();
+                        if (duration > 0 && duration != C.TIME_UNSET) {
+                            pendingTimelineMs = duration * progress / 1000L;
+                            timelineCurrent.setText(clockMs(pendingTimelineMs));
+                        }
+                    }
+                }
+                @Override public void onStartTrackingTouch(SeekBar bar) { timelineDragging = true; }
+                @Override public void onStopTrackingTouch(SeekBar bar) {
+                    timelineDragging = false;
+                    if (player != null && !player.isCurrentMediaItemLive()) player.seekTo(pendingTimelineMs);
+                    updateTimeline();
+                }
+            });
+            LinearLayout.LayoutParams seekParams = new LinearLayout.LayoutParams(0, dp(34), 1f);
+            timelineRow.addView(timelineCurrent);
+            timelineRow.addView(timelineSeek, seekParams);
+            timelineRow.addView(timelineTotal);
+            timeline.addView(timelineRow);
+            timelineControls = timeline;
+            FrameLayout.LayoutParams timelineLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+            timelineLp.setMargins(0, 0, 0, dp(4));
+            root.addView(timeline, timelineLp);
+            timeline.bringToFront();
+
             // Small restore chip remains reachable after the tabs are hidden.
             scrubLabel = new TextView(this);
             scrubLabel.setTextColor(Color.WHITE);
@@ -238,6 +311,8 @@ public final class JellyfinPlayerActivity extends Activity {
             updatePlaybackSpeedButtons();
             setContentView(root);
             view.setPlayer(player);
+            view.setClickable(true);
+            view.setOnClickListener(v -> showPlayerTabs());
             // Match StreamHub: horizontal drag previews a target position, then commits on release.
             // Keep the top action chips and right-side speed rail clickable by excluding their zones.
             view.setOnTouchListener((target, event) -> handleSeekGesture(target, event));
@@ -248,6 +323,8 @@ public final class JellyfinPlayerActivity extends Activity {
                 @Override public void onPlaybackStateChanged(int playbackState) {
                     if (playbackState == Player.STATE_READY) {
                         syncTrackIndexes();
+                        updateTimeline();
+                        updatePlayPauseButton();
                         if (!started && !startPending) reportSession("Playing");
                         main.removeCallbacks(progressTick);
                         main.postDelayed(progressTick, 15000);
@@ -262,6 +339,9 @@ public final class JellyfinPlayerActivity extends Activity {
                 @Override public void onTracksChanged(Tracks tracks) {
                     syncTrackIndexes();
                 }
+                @Override public void onIsPlayingChanged(boolean isPlaying) {
+                    updatePlayPauseButton();
+                }
                 @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,
                         Player.PositionInfo newPosition, int reason) {
                     if (started && !stopped) reportSession("Progress");
@@ -270,6 +350,8 @@ public final class JellyfinPlayerActivity extends Activity {
             player.prepare();
             main.removeCallbacks(miniSeekTick);
             main.post(miniSeekTick);
+            main.removeCallbacks(hudTimelineTick);
+            main.post(hudTimelineTick);
             player.seekTo(resumeMs);
             player.play();
         } catch (Exception e) {
@@ -480,6 +562,8 @@ public final class JellyfinPlayerActivity extends Activity {
     private void applyPlayerControlsVisibility(boolean show, boolean animate) {
         if (controlsActions != null) setControlVisibility(controlsActions, show, animate);
         if (speedControls != null) setControlVisibility(speedControls, show, animate);
+        if (transportControls != null) setControlVisibility(transportControls, show, animate);
+        if (timelineControls != null) setControlVisibility(timelineControls, show, animate);
         if (showControlsButton != null) {
             showControlsButton.setVisibility(show ? android.view.View.GONE : android.view.View.VISIBLE);
             showControlsButton.setAlpha(1f);
@@ -936,6 +1020,55 @@ public final class JellyfinPlayerActivity extends Activity {
         }
     }
 
+
+    private TextView transportButton(String label, int width, int height, Runnable click) {
+        TextView button = new TextView(this);
+        button.setText(label);
+        button.setTextColor(Color.WHITE);
+        button.setTextSize(label.equals("Ⅱ") ? 20 : 14);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setBackground(Home.rounded(0x9908111F, dp(28)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(width, dp(height));
+        lp.setMargins(dp(8), 0, dp(8), 0);
+        button.setLayoutParams(lp);
+        button.setOnClickListener(v -> click.run());
+        return button;
+    }
+
+    private void togglePlayback() {
+        if (player == null) return;
+        if (player.isPlaying()) player.pause(); else player.play();
+        updatePlayPauseButton();
+        showPlayerTabs();
+    }
+
+    private void updatePlayPauseButton() {
+        if (playPauseButton != null) playPauseButton.setText(player != null && player.isPlaying() ? "Ⅱ" : "▶");
+    }
+
+    private void updateTimeline() {
+        if (player == null || timelineSeek == null) return;
+        long duration = player.getDuration();
+        long position = Math.max(0, player.getCurrentPosition());
+        boolean live = player.isCurrentMediaItemLive() || duration <= 0 || duration == C.TIME_UNSET;
+        timelineSeek.setEnabled(!live);
+        if (!timelineDragging) {
+            timelineSeek.setProgress(live ? 0 : (int) Math.min(1000L, position * 1000L / duration));
+            timelineCurrent.setText(clockMs(position));
+        }
+        timelineTotal.setText(live ? "LIVE" : clockMs(duration));
+        updatePlayPauseButton();
+    }
+
+    private void seekBy(long deltaMs) {
+        if (player == null || player.isCurrentMediaItemLive()) return;
+        long duration = player.getDuration();
+        if (duration <= 0 || duration == C.TIME_UNSET) return;
+        player.seekTo(Math.max(0, Math.min(duration, player.getCurrentPosition() + deltaMs)));
+        updateTimeline();
+        showPlayerTabs();
+    }
     private TextView action(String label, Runnable run) {
         TextView v = new TextView(this);
         v.setText(label);
@@ -1163,6 +1296,7 @@ public final class JellyfinPlayerActivity extends Activity {
     @Override protected void onDestroy() {
         main.removeCallbacks(progressTick);
         main.removeCallbacks(miniSeekTick);
+        main.removeCallbacks(hudTimelineTick);
         main.removeCallbacks(autoHidePlayerTabs);
         if (started || startPending) reportSession("Stopped");
         else reports.shutdown();
