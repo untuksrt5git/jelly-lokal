@@ -71,6 +71,9 @@ public final class JellyfinPlayerActivity extends Activity {
     private final Runnable hideScrubLabel = () -> {
         if (gestureIndicator != null && !scrubActive) gestureIndicator.setVisibility(android.view.View.GONE);
     };
+    private final Runnable autoHidePlayerTabs = () -> {
+        if (player != null && player.isPlaying() && !scrubActive) hidePlayerTabs();
+    };
     private String server, token, userId, itemId, mediaSourceId, playSessionId, playMethod;
     private JSONArray streams = new JSONArray();
     private long resumeMs;
@@ -121,6 +124,8 @@ public final class JellyfinPlayerActivity extends Activity {
             player.setHandleAudioBecomingNoisy(true);
             view = new PlayerView(this);
             view.setUseController(true);
+            view.setControllerShowTimeoutMs(3500);
+            view.setControllerHideOnTouch(true);
             // The player surface itself fills the display; FIT preserves the
             // source aspect ratio and avoids stretching faces or subtitles.
             view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
@@ -230,6 +235,8 @@ public final class JellyfinPlayerActivity extends Activity {
                         if (!started && !startPending) reportSession("Playing");
                         main.removeCallbacks(progressTick);
                         main.postDelayed(progressTick, 15000);
+                        main.removeCallbacks(autoHidePlayerTabs);
+                        main.postDelayed(autoHidePlayerTabs, 3500);
                     }
                     if (playbackState == Player.STATE_ENDED && started) reportSession("Stopped");
                 }
@@ -424,6 +431,7 @@ public final class JellyfinPlayerActivity extends Activity {
     }
 
     private void hidePlayerTabs() {
+        main.removeCallbacks(autoHidePlayerTabs);
         controlsHidden = true;
         applyPlayerControlsVisibility(false, false);
     }
@@ -431,6 +439,8 @@ public final class JellyfinPlayerActivity extends Activity {
     private void showPlayerTabs() {
         controlsHidden = false;
         applyPlayerControlsVisibility(true, true);
+        main.removeCallbacks(autoHidePlayerTabs);
+        main.postDelayed(autoHidePlayerTabs, 3500);
     }
 
     private void applyPlayerControlsVisibility(boolean show, boolean animate) {
@@ -539,6 +549,8 @@ public final class JellyfinPlayerActivity extends Activity {
         selectedPlaybackSpeed = speed;
         player.setPlaybackParameters(new PlaybackParameters(speed));
         updatePlaybackSpeedButtons();
+        main.removeCallbacks(autoHidePlayerTabs);
+        main.postDelayed(autoHidePlayerTabs, 3500);
     }
 
     private void updatePlaybackSpeedButtons() {
@@ -1116,6 +1128,7 @@ public final class JellyfinPlayerActivity extends Activity {
 
     @Override protected void onDestroy() {
         main.removeCallbacks(progressTick);
+        main.removeCallbacks(autoHidePlayerTabs);
         if (started || startPending) reportSession("Stopped");
         else reports.shutdown();
         if (view != null) view.setPlayer(null);
