@@ -45,7 +45,7 @@ public final class JellyfinActivity extends Activity {
     ScrollView libraryScroll;
     boolean pageLoading = false, spinnerReady = false, controlsExpanded = false;
     int requestGeneration = 0;
-    final String deviceId = "StreamHub-Jellyfin-Android";
+    final String deviceId = "JellyLokal-Android";
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -377,7 +377,7 @@ public final class JellyfinActivity extends Activity {
             // The user can configure the canonical server URL explicitly instead.
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("Accept", "application/json");
-            String authHeader = "MediaBrowser Client=\"StreamHub\", Device=\"Android\", DeviceId=\"" + deviceId + "\", Version=\"1.0\"";
+            String authHeader = "MediaBrowser Client=\"JellyLokal\", Device=\"Android\", DeviceId=\"" + deviceId + "\", Version=\"1.0\"";
             if (token != null && !token.isEmpty()) authHeader += ", Token=\"" + token + "\"";
             // Jellyfin requires client identity in Authorization even before a token is issued.
             c.setRequestProperty("Authorization", authHeader);
