@@ -231,7 +231,11 @@ public final class JellyfinActivity extends Activity {
         filters.addView(searchBox, new LinearLayout.LayoutParams(0, dp(landscape ? 42 : 48), 2));
         sortSpinner = new Spinner(this);
         String[] sortLabels = {"A–Z", "Newest", "Release year"};
+        // Rebuilding after rotation must preserve the active sort instead of
+        // firing the default A–Z selection and silently changing the library.
+        spinnerReady = false;
         sortSpinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, sortLabels));
+        sortSpinner.setSelection("DateCreated".equals(sortBy) ? 1 : "ProductionYear".equals(sortBy) ? 2 : 0, false);
         sortSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             public void onNothingSelected(android.widget.AdapterView<?> p) {}
             public void onItemSelected(android.widget.AdapterView<?> p, android.view.View v, int position, long id) {
