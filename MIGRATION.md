@@ -53,3 +53,12 @@ Do not remove any Jellyfin integration from StreamHub until:
 - Added a Jellyfin-only More to Watch flow. It queries recommendations from the connected server and starts a new PlaybackInfo session on that same server.
 - CI run #7 (commit `19836a0ef30832afdb6eb38b065dfe88b9b4c05a`) successfully compiled and packaged the debug APK. Artifact `Jelly-Lokal-debug`, 4,496,785 bytes; SHA-256 `8dea62bc646de63db4eee9df734e1c200fa5a0aeaa49a98503a55620757f4136`.
 - Still required before extraction from StreamHub: on-device testing over the same Wi-Fi for Direct Play/Direct Stream/Transcode, HLS/DASH, range seeking, subtitle codecs and track transitions; then regression and removal audit. The current app has not yet been validated on a physical phone or TV.
+
+
+## Follow-up hardening and player behavior (2026-12-16)
+
+- Playback URLs no longer include `api_key`, `access_token`, `token`, or `X-Emby-Token` query parameters. The dedicated Media3 DataSource supplies the token only in the `X-Emby-Token` header and validates every redirect against the configured server origin and active Wi-Fi.
+- The player no longer receives the token in an Activity Intent. It reads the encrypted value directly from `SecretStore` backed by Android Keystore, including when launching a recommendation.
+- More to Watch now prefers Jellyfin's item-similarity endpoint and falls back to a shuffled movie shelf if that endpoint is unavailable. The shelf displays poster cards and keeps playback inside Jelly Lokal.
+- Audio focus is managed by Media3; audio is paused appropriately when headphones or other noisy outputs disconnect. Orientation changes no longer recreate the player Activity or interrupt its session.
+- Build validation remains CI-only; physical-device verification of local Wi-Fi access, transcode/HLS/DASH, seeking, subtitle track changes, and TV focus navigation is still required.
