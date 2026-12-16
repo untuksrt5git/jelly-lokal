@@ -13,6 +13,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.content.res.Configuration;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -53,6 +54,8 @@ public final class JellyfinPlayerActivity extends Activity {
     private float selectedPlaybackSpeed = 1.0f;
     private android.view.View controlsActions, speedControls;
     private TextView showControlsButton, scrubLabel;
+    private boolean controlsHidden;
+    private int lastOrientation = Configuration.ORIENTATION_UNDEFINED;
     private boolean scrubTracking, scrubActive;
     private float scrubDownX, scrubDownY;
     private long scrubStartMs, scrubTargetMs;
@@ -107,8 +110,10 @@ public final class JellyfinPlayerActivity extends Activity {
             player.setHandleAudioBecomingNoisy(true);
             view = new PlayerView(this);
             view.setUseController(true);
+            view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
             FrameLayout root = new FrameLayout(this);
             rootView = root;
+            lastOrientation = getResources().getConfiguration().orientation;
             root.setBackgroundColor(Color.BLACK);
             root.addView(view, new FrameLayout.LayoutParams(-1, -1));
             // Compact StreamHub-style action chips along the top edge.
@@ -188,7 +193,6 @@ public final class JellyfinPlayerActivity extends Activity {
                         syncTrackIndexes();
                         if (!started && !startPending) reportSession("Playing");
                         main.removeCallbacks(progressTick);
-        main.removeCallbacks(hideScrubLabel);
                         main.postDelayed(progressTick, 15000);
                     }
                     if (playbackState == Player.STATE_ENDED && started) reportSession("Stopped");
@@ -281,15 +285,93 @@ public final class JellyfinPlayerActivity extends Activity {
     }
 
     private void hidePlayerTabs() {
-        if (controlsActions != null) controlsActions.setVisibility(android.view.View.GONE);
-        if (speedControls != null) speedControls.setVisibility(android.view.View.GONE);
-        if (showControlsButton != null) showControlsButton.setVisibility(android.view.View.VISIBLE);
+        controlsHidden = true;
+        applyPlayerControlsVisibility(false, false);
     }
 
     private void showPlayerTabs() {
-        if (controlsActions != null) controlsActions.setVisibility(android.view.View.VISIBLE);
-        if (speedControls != null) speedControls.setVisibility(android.view.View.VISIBLE);
-        if (showControlsButton != null) showControlsButton.setVisibility(android.view.View.GONE);
+        controlsHidden = false;
+        applyPlayerControlsVisibility(true, true);
+    }
+
+    private void applyPlayerControlsVisibility(boolean show, boolean animate) {
+        if (controlsActions != null) setControlVisibility(controlsActions, show, animate);
+        if (speedControls != null) setControlVisibility(speedControls, show, animate);
+        if (showControlsButton != null) {
+            showControlsButton.setVisibility(show ? android.view.View.GONE : android.view.View.VISIBLE);
+            showControlsButton.setAlpha(1f);
+            showControlsButton.setTranslationY(0f);
+            showControlsButton.bringToFront();
+        }
+        if (rootView != null) {
+            if (showControlsButton != null) rootView.bringChildToFront(showControlsButton);
+            rootView.requestLayout();
+            rootView.invalidate();
+        }
+    }
+
+    private void setControlVisibility(android.view.View control, boolean show, boolean animate) {
+        control.animate().cancel();
+        if (!show) {
+            if (animate && control.getVisibility() == android.view.View.VISIBLE) {
+                control.animate().alpha(0f).setDuration(130).withEndAction(
+                    () -> control.setVisibility(android.view.View.GONE)).start();
+            } else {
+                control.setAlpha(0f);
+                control.setVisibility(android.view.View.GONE);
+            }
+        } else {
+            control.setVisibility(android.view.View.VISIBLE);
+            if (animate) {
+                control.setAlpha(0f);
+                control.setTranslationY(dp(5));
+                control.animate().alpha(1f).translationY(0f).setDuration(180).start();
+            } else {
+                control.setAlpha(1f);
+                control.setTranslationY(0f);
+            }
+        }
+    }
+
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (rootView == null) return;
+        lastOrientation = newConfig.orientation;
+        // Re-anchor the restore chip after rotation. In portrait it sits lower,
+        // clear of the status bar/notch and away from the top action row.
+        if (showControlsButton != null) {
+            FrameLayout.LayoutParams restoreLp = (FrameLayout.LayoutParams) showControlsButton.getLayoutParams();
+            restoreLp.gravity = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+                ? Gravity.TOP | Gravity.END : Gravity.BOTTOM | Gravity.END;
+            restoreLp.setMargins(0, 0, dp(12),
+                newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE ? 0 : dp(84));
+            showControlsButton.setLayoutParams(restoreLp);
+        }
+        if (controlsActions != null) {
+            FrameLayout.LayoutParams actionLp = (FrameLayout.LayoutParams) controlsActions.getLayoutParams();
+            actionLp.gravity = Gravity.TOP | Gravity.END;
+            actionLp.setMargins(0, dp(newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE ? 10 : 8),
+                dp(newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE ? 10 : 6), 0);
+            controlsActions.setLayoutParams(actionLp);
+        }
+        if (speedControls != null) {
+            FrameLayout.LayoutParams speedLp = (FrameLayout.LayoutParams) speedControls.getLayoutParams();
+            speedLp.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
+            speedLp.setMargins(0, 0, dp(newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE ? 10 : 6), 0);
+            speedControls.setLayoutParams(speedLp);
+        }
+        // Keep the player's current position/session intact; only reflow overlays.
+        applyPlayerControlsVisibility(!controlsHidden, false);
+        if (showControlsButton != null && !controlsHidden)
+            showControlsButton.setVisibility(android.view.View.GONE);
+        if (controlsActions != null) rootView.bringChildToFront(controlsActions);
+        if (speedControls != null) rootView.bringChildToFront(speedControls);
+        if (showControlsButton != null && controlsHidden)
+            rootView.bringChildToFront(showControlsButton);
+        rootView.requestLayout();
+        rootView.invalidate();
+        rootView.setAlpha(0.96f);
+        rootView.animate().alpha(1f).setDuration(180).start();
     }
 
     private void setPlaybackSpeed(float speed) {
