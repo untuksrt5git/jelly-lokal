@@ -416,7 +416,7 @@ public final class JellyfinPlayerActivity extends Activity {
                 if ("Series".equalsIgnoreCase(selectedType)) {
                     JSONObject episodeResponse = requestJson("GET", "/Shows/" + Uri.encode(selectedId)
                         + "/Episodes?UserId=" + Uri.encode(userId)
-                        + "&Fields=UserData%2CRunTimeTicks&Limit=100", null);
+                        + "&Fields=UserData%2CRunTimeTicks&SortBy=ParentIndexNumber%2CIndexNumber&SortOrder=Ascending&Limit=100", null);
                     JSONArray episodes = episodeResponse.optJSONArray("Items");
                     if (episodes == null || episodes.length() == 0)
                         throw new IOException("No playable episodes found for this series");
