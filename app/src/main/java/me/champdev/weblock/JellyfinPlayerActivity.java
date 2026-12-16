@@ -23,6 +23,7 @@ import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.Player;
+import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -46,6 +47,9 @@ public final class JellyfinPlayerActivity extends Activity {
     private PlayerView view;
     private FrameLayout rootView;
     private android.view.View recommendationPanel;
+    private final float[] playbackSpeeds = new float[]{1.0f, 1.5f, 2.0f};
+    private final TextView[] playbackSpeedButtons = new TextView[3];
+    private float selectedPlaybackSpeed = 1.0f;
     private String server, token, userId, itemId, mediaSourceId, playSessionId, playMethod;
     private JSONArray streams = new JSONArray();
     private long resumeMs;
@@ -107,6 +111,38 @@ public final class JellyfinPlayerActivity extends Activity {
             FrameLayout.LayoutParams actionLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
             actionLp.setMargins(0, dp(10), dp(10), 0);
             root.addView(actions, actionLp);
+
+            // Direct-touch speed presets stay outside the native transport controls,
+            // so they are easy to reach without opening a settings dialog.
+            LinearLayout speedControls = new LinearLayout(this);
+            speedControls.setOrientation(LinearLayout.HORIZONTAL);
+            speedControls.setGravity(Gravity.CENTER_VERTICAL);
+            speedControls.setPadding(dp(5), dp(4), dp(5), dp(4));
+            speedControls.setBackground(Home.rounded(0xCC08111F, dp(12)));
+            String[] speedLabels = new String[]{"1×", "1.5×", "2×"};
+            for (int i = 0; i < playbackSpeeds.length; i++) {
+                final int speedIndex = i;
+                TextView speedButton = new TextView(this);
+                playbackSpeedButtons[i] = speedButton;
+                speedButton.setText(speedLabels[i]);
+                speedButton.setTextColor(Color.WHITE);
+                speedButton.setTextSize(13);
+                speedButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                speedButton.setGravity(Gravity.CENTER);
+                speedButton.setMinWidth(dp(46));
+                speedButton.setMinHeight(dp(38));
+                speedButton.setPadding(dp(9), dp(7), dp(9), dp(7));
+                speedButton.setFocusable(true);
+                speedButton.setClickable(true);
+                speedButton.setOnClickListener(v -> setPlaybackSpeed(playbackSpeeds[speedIndex]));
+                LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(-2, -2);
+                if (i > 0) speedLp.leftMargin = dp(3);
+                speedControls.addView(speedButton, speedLp);
+            }
+            FrameLayout.LayoutParams speedLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+            speedLp.setMargins(dp(10), dp(10), 0, 0);
+            root.addView(speedControls, speedLp);
+            updatePlaybackSpeedButtons();
             setContentView(root);
             view.setPlayer(player);
             MediaItem mediaItem = buildMediaItem(url);
@@ -139,6 +175,25 @@ public final class JellyfinPlayerActivity extends Activity {
         } catch (Exception e) {
             Toast.makeText(this, "Jellyfin playback blocked: " + e.getMessage(), Toast.LENGTH_LONG).show();
             finish();
+        }
+    }
+
+    private void setPlaybackSpeed(float speed) {
+        if (player == null || speed < 0.5f || speed > 2.0f) return;
+        selectedPlaybackSpeed = speed;
+        player.setPlaybackParameters(new PlaybackParameters(speed));
+        updatePlaybackSpeedButtons();
+    }
+
+    private void updatePlaybackSpeedButtons() {
+        for (int i = 0; i < playbackSpeedButtons.length; i++) {
+            TextView button = playbackSpeedButtons[i];
+            if (button == null) continue;
+            boolean selected = Math.abs(playbackSpeeds[i] - selectedPlaybackSpeed) < 0.01f;
+            button.setTextColor(Color.WHITE);
+            button.setBackground(Home.rounded(selected ? 0xFF2368A8 : 0xFF26364B, dp(9)));
+            button.setContentDescription("Playback speed " + playbackSpeeds[i] + " times"
+                + (selected ? ", selected" : ""));
         }
     }
 
