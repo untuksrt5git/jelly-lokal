@@ -45,7 +45,7 @@ final class JellyfinPlayback {
         return "";
     }
 
-    static String streamUrl(String server, String itemId, String token, JSONObject source) throws IOException {
+    static String streamUrl(String server, String itemId, JSONObject source) throws IOException {
         String direct = source.optString("DirectPlayUrl", "");
         String transcode = source.optString("TranscodingUrl", "");
         String method = playMethod(source);
