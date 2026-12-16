@@ -74,8 +74,11 @@ final class JellyfinHttpDataSource implements DataSource {
                 long position = spec.position;
                 if (position > 0 || spec.length != C.LENGTH_UNSET) {
                     String range = "bytes=" + position + "-";
-                    if (spec.length != C.LENGTH_UNSET)
+                    if (spec.length != C.LENGTH_UNSET) {
+                        if (spec.length <= 0 || spec.length - 1 > Long.MAX_VALUE - position)
+                            throw new IOException("Invalid or overflowing Jellyfin byte range");
                         range += Long.toString(position + spec.length - 1);
+                    }
                     connection.setRequestProperty("Range", range);
                 }
                 int code = connection.getResponseCode();
