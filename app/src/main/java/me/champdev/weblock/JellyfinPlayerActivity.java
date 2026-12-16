@@ -59,6 +59,14 @@ public final class JellyfinPlayerActivity extends Activity {
     private TextView gestureIcon;
     private android.view.View gestureFill;
     private FrameLayout gestureTrack;
+    private FrameLayout miniSeekTrack;
+    private android.view.View miniSeekFill;
+    private final Runnable miniSeekTick = new Runnable() {
+        @Override public void run() {
+            updateMiniSeek();
+            if (player != null && !stopped) main.postDelayed(this, 500);
+        }
+    };
     private boolean fullscreenLandscape;
     private boolean controlsHidden;
     private int lastOrientation = Configuration.ORIENTATION_UNDEFINED;
@@ -134,6 +142,14 @@ public final class JellyfinPlayerActivity extends Activity {
             lastOrientation = getResources().getConfiguration().orientation;
             root.setBackgroundColor(Color.BLACK);
             root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+            // StreamHub's slim edge timeline stays visible when the main HUD fades.
+            miniSeekTrack = new FrameLayout(this);
+            miniSeekTrack.setBackgroundColor(0x66FFFFFF);
+            miniSeekFill = new android.view.View(this);
+            miniSeekFill.setBackgroundColor(0xFF4DA3FF);
+            miniSeekTrack.addView(miniSeekFill, new FrameLayout.LayoutParams(0, -1, Gravity.START));
+            FrameLayout.LayoutParams miniSeekLp = new FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM);
+            root.addView(miniSeekTrack, miniSeekLp);
             // Compact StreamHub-style action chips along the top edge.
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
@@ -252,6 +268,8 @@ public final class JellyfinPlayerActivity extends Activity {
                 }
             });
             player.prepare();
+            main.removeCallbacks(miniSeekTick);
+            main.post(miniSeekTick);
             player.seekTo(resumeMs);
             player.play();
         } catch (Exception e) {
@@ -365,6 +383,20 @@ public final class JellyfinPlayerActivity extends Activity {
             return handled;
         }
         return scrubActive;
+    }
+
+    private void updateMiniSeek() {
+        if (miniSeekTrack == null || miniSeekFill == null || player == null) return;
+        long duration = player.getDuration();
+        float fraction = duration > 0 && duration != C.TIME_UNSET
+            ? clamp01((float) player.getCurrentPosition() / (float) duration) : 0f;
+        int width = Math.max(0, Math.round(miniSeekTrack.getWidth() * fraction));
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) miniSeekFill.getLayoutParams();
+        if (lp.width != width) {
+            lp.width = width;
+            miniSeekFill.setLayoutParams(lp);
+        }
+        miniSeekTrack.setAlpha(controlsHidden ? 0.92f : 0.55f);
     }
 
     private void updateGestureIndicator(int mode, float value) {
@@ -1128,6 +1160,7 @@ public final class JellyfinPlayerActivity extends Activity {
 
     @Override protected void onDestroy() {
         main.removeCallbacks(progressTick);
+        main.removeCallbacks(miniSeekTick);
         main.removeCallbacks(autoHidePlayerTabs);
         if (started || startPending) reportSession("Stopped");
         else reports.shutdown();
