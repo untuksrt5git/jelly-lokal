@@ -425,7 +425,10 @@ public final class JellyfinPlayerActivity extends Activity {
         if (format.sampleMimeType != null) {
             String mime = normalized(format.sampleMimeType);
             ArrayList<JSONObject> byCodec = new ArrayList<>();
-            for (JSONObject s : candidates) if (mime.contains(normalized(s.optString("Codec", "")))) byCodec.add(s);
+            for (JSONObject s : candidates) {
+                String codec = normalized(s.optString("Codec", ""));
+                if (!codec.isEmpty() && mime.contains(codec)) byCodec.add(s);
+            }
             if (byCodec.size() == 1) return byCodec.get(0).optInt("Index", -1);
         }
         return -1; // ambiguous duplicate-language tracks are never guessed
