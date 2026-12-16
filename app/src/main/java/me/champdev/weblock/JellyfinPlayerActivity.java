@@ -548,13 +548,11 @@ public final class JellyfinPlayerActivity extends Activity {
         main.removeCallbacks(autoHidePlayerTabs);
         controlsHidden = true;
         applyPlayerControlsVisibility(false, false);
-        if (view != null) view.hideController();
     }
 
     private void showPlayerTabs() {
         controlsHidden = false;
         applyPlayerControlsVisibility(true, true);
-        if (view != null) view.showController();
         main.removeCallbacks(autoHidePlayerTabs);
         main.postDelayed(autoHidePlayerTabs, 3500);
     }
