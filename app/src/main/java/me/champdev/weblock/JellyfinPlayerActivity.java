@@ -15,6 +15,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.content.res.Configuration;
 import android.view.WindowManager;
+import android.media.AudioManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -57,6 +58,9 @@ public final class JellyfinPlayerActivity extends Activity {
     private boolean controlsHidden;
     private int lastOrientation = Configuration.ORIENTATION_UNDEFINED;
     private boolean scrubTracking, scrubActive;
+    private int gestureMode; // 0=undecided, 1=seek, 2=brightness, 3=volume
+    private float gestureStartY, gestureStartValue;
+    private AudioManager audioManager;
     private float scrubDownX, scrubDownY;
     private long scrubStartMs, scrubTargetMs;
     private final Runnable hideScrubLabel = () -> {
@@ -82,6 +86,8 @@ public final class JellyfinPlayerActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        applyImmersiveFullscreen();
+        audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         server = getIntent().getStringExtra("jellyfinServer");
         token = SecretStore.get(this, "jellyfin_token");
         userId = getIntent().getStringExtra("jellyfinUserId");
@@ -110,6 +116,8 @@ public final class JellyfinPlayerActivity extends Activity {
             player.setHandleAudioBecomingNoisy(true);
             view = new PlayerView(this);
             view.setUseController(true);
+            // The player surface itself fills the display; FIT preserves the
+            // source aspect ratio and avoids stretching faces or subtitles.
             view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
             FrameLayout root = new FrameLayout(this);
             rootView = root;
@@ -221,40 +229,70 @@ public final class JellyfinPlayerActivity extends Activity {
         if (player == null || target == null) return false;
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
-            scrubTracking = !player.isCurrentMediaItemLive()
-                && event.getX() > dp(28)
-                && event.getX() < target.getWidth() - dp(82)
-                && event.getY() > dp(58)
-                && event.getY() < target.getHeight() - dp(48);
+            scrubTracking = !player.isCurrentMediaItemLive();
             scrubActive = false;
+            gestureMode = 0;
             scrubDownX = event.getX();
             scrubDownY = event.getY();
+            gestureStartY = event.getY();
             scrubStartMs = Math.max(0, player.getCurrentPosition());
             scrubTargetMs = scrubStartMs;
+            gestureStartValue = 0f;
             return false;
         }
         if (!scrubTracking) return false;
         if (action == MotionEvent.ACTION_MOVE) {
             float dx = event.getX() - scrubDownX;
             float dy = event.getY() - scrubDownY;
-            if (!scrubActive) {
-                float slop = dp(14);
-                if (Math.abs(dx) <= slop || Math.abs(dx) <= Math.abs(dy)) return false;
-                long duration = player.getDuration();
-                if (duration <= 0 || duration == C.TIME_UNSET) {
-                    scrubTracking = false;
-                    return false;
+            float slop = dp(14);
+            if (gestureMode == 0) {
+                if (Math.abs(dx) <= slop && Math.abs(dy) <= slop) return false;
+                if (Math.abs(dy) > Math.abs(dx)) {
+                    float x = scrubDownX;
+                    if (x < target.getWidth() * 0.45f) {
+                        gestureMode = 2;
+                        gestureStartValue = currentBrightness();
+                    } else if (x > target.getWidth() * 0.55f && x < target.getWidth() - dp(76)) {
+                        gestureMode = 3;
+                        gestureStartValue = currentVolume();
+                    } else {
+                        scrubTracking = false;
+                        return false;
+                    }
+                    scrubActive = true;
+                    main.removeCallbacks(hideScrubLabel);
+                } else {
+                    if (scrubDownX <= dp(28) || scrubDownX >= target.getWidth() - dp(82)
+                            || scrubDownY <= dp(54) || scrubDownY >= target.getHeight() - dp(44)) {
+                        scrubTracking = false;
+                        return false;
+                    }
+                    gestureMode = 1;
+                    long duration = player.getDuration();
+                    if (duration <= 0 || duration == C.TIME_UNSET) {
+                        scrubTracking = false;
+                        return false;
+                    }
+                    scrubActive = true;
+                    main.removeCallbacks(hideScrubLabel);
                 }
-                scrubActive = true;
-                main.removeCallbacks(hideScrubLabel);
             }
-            long duration = player.getDuration();
-            if (duration <= 0 || duration == C.TIME_UNSET) return true;
-            long delta = Math.round(duration * (event.getX() - scrubDownX)
-                / (target.getWidth() * 1.5d));
-            scrubTargetMs = Math.max(0, Math.min(duration, scrubStartMs + delta));
-            scrubLabel.setText((delta >= 0 ? "+" : "−") + clockMs(Math.abs(delta))
-                + "     " + clockMs(scrubTargetMs) + " / " + clockMs(duration));
+            if (gestureMode == 1) {
+                long duration = player.getDuration();
+                if (duration <= 0 || duration == C.TIME_UNSET) return true;
+                long delta = Math.round(duration * dx / (target.getWidth() * 1.5d));
+                scrubTargetMs = Math.max(0, Math.min(duration, scrubStartMs + delta));
+                scrubLabel.setText((delta >= 0 ? "+" : "−") + clockMs(Math.abs(delta))
+                    + "     " + clockMs(scrubTargetMs) + " / " + clockMs(duration));
+            } else if (gestureMode == 2) {
+                float value = clamp01(gestureStartValue - dy / Math.max(1f, target.getHeight() * 0.72f));
+                setBrightness(value);
+                scrubLabel.setText("☼  Brightness  " + Math.round(value * 100) + "%");
+            } else if (gestureMode == 3) {
+                float value = clamp01(gestureStartValue - dy / Math.max(1f, target.getHeight() * 0.72f));
+                setVolume(value);
+                scrubLabel.setText("♪  Volume  " + Math.round(value * 100) + "%");
+            }
             scrubLabel.setVisibility(android.view.View.VISIBLE);
             scrubLabel.bringToFront();
             if (controlsActions != null) controlsActions.bringToFront();
@@ -263,19 +301,68 @@ public final class JellyfinPlayerActivity extends Activity {
             return true;
         }
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            boolean committed = scrubActive && action == MotionEvent.ACTION_UP;
+            boolean handled = scrubActive;
+            boolean commitSeek = gestureMode == 1 && scrubActive && action == MotionEvent.ACTION_UP;
             scrubTracking = false;
             scrubActive = false;
-            if (committed) {
-                player.seekTo(scrubTargetMs);
+            if (commitSeek) player.seekTo(scrubTargetMs);
+            if (handled) {
                 main.removeCallbacks(hideScrubLabel);
-                main.postDelayed(hideScrubLabel, 1200);
+                main.postDelayed(hideScrubLabel, gestureMode == 1 ? 1100 : 850);
             } else if (scrubLabel != null) {
                 scrubLabel.setVisibility(android.view.View.GONE);
             }
-            return committed;
+            gestureMode = 0;
+            return handled;
         }
         return scrubActive;
+    }
+
+    private float clamp01(float value) { return Math.max(0f, Math.min(1f, value)); }
+
+    private float currentBrightness() {
+        float value = getWindow().getAttributes().screenBrightness;
+        if (value < 0f) value = 0.5f;
+        return clamp01(value);
+    }
+
+    private void setBrightness(float value) {
+        WindowManager.LayoutParams attrs = getWindow().getAttributes();
+        attrs.screenBrightness = clamp01(value);
+        getWindow().setAttributes(attrs);
+    }
+
+    private float currentVolume() {
+        if (audioManager == null) return 0.5f;
+        int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        return max <= 0 ? 0f : (float) audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) / max;
+    }
+
+    private void setVolume(float value) {
+        if (audioManager == null) return;
+        int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int volume = Math.round(clamp01(value) * max);
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0);
+    }
+
+    private void applyImmersiveFullscreen() {
+        final int flags = android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+            | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams attrs = getWindow().getAttributes();
+            attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(attrs);
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) applyImmersiveFullscreen();
     }
 
     private String clockMs(long millis) {
