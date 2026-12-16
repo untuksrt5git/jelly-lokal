@@ -341,10 +341,13 @@ public final class JellyfinPlayerActivity extends Activity {
         // clear of the status bar/notch and away from the top action row.
         if (showControlsButton != null) {
             FrameLayout.LayoutParams restoreLp = (FrameLayout.LayoutParams) showControlsButton.getLayoutParams();
-            restoreLp.gravity = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
-                ? Gravity.TOP | Gravity.END : Gravity.BOTTOM | Gravity.END;
-            restoreLp.setMargins(0, 0, dp(12),
-                newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE ? 0 : dp(84));
+            // Keep SHOW in a stable, reachable top-right position in both
+            // orientations. A bottom anchor in portrait can land beneath the
+            // system navigation area after a landscape -> portrait transition.
+            restoreLp.gravity = Gravity.TOP | Gravity.END;
+            restoreLp.setMargins(0,
+                dp(newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE ? 10 : 58),
+                dp(12), 0);
             showControlsButton.setLayoutParams(restoreLp);
         }
         if (controlsActions != null) {
@@ -370,8 +373,8 @@ public final class JellyfinPlayerActivity extends Activity {
             rootView.bringChildToFront(showControlsButton);
         rootView.requestLayout();
         rootView.invalidate();
-        rootView.setAlpha(0.96f);
-        rootView.animate().alpha(1f).setDuration(180).start();
+        // Do not fade the entire video surface during rotation; only controls
+        // are re-laid out, so the picture remains visually stable.
     }
 
     private void setPlaybackSpeed(float speed) {
