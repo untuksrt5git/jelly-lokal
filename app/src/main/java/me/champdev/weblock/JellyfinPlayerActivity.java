@@ -67,7 +67,7 @@ public final class JellyfinPlayerActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         server = getIntent().getStringExtra("jellyfinServer");
-        token = getIntent().getStringExtra("jellyfinToken");
+        token = SecretStore.get(this, "jellyfin_token");
         userId = getIntent().getStringExtra("jellyfinUserId");
         itemId = getIntent().getStringExtra("jellyfinItemId");
         mediaSourceId = getIntent().getStringExtra("jellyfinMediaSourceId");
@@ -77,7 +77,7 @@ public final class JellyfinPlayerActivity extends Activity {
         resumeMs = Math.max(0, getIntent().getLongExtra("jellyfinResumeMs", 0));
         try { streams = new JSONArray(getIntent().getStringExtra("jellyfinMediaStreams")); }
         catch (Exception ignored) { streams = new JSONArray(); }
-        if (server == null || token == null || url == null || itemId == null || userId == null) {
+        if (server == null || token == null || token.isEmpty() || url == null || itemId == null || userId == null) {
             finish();
             return;
         }
