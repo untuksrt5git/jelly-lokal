@@ -47,9 +47,11 @@ public final class JellyfinPlayerActivity extends Activity {
     private PlayerView view;
     private FrameLayout rootView;
     private android.view.View recommendationPanel;
-    private final float[] playbackSpeeds = new float[]{1.0f, 1.5f, 2.0f};
-    private final TextView[] playbackSpeedButtons = new TextView[3];
+    private final float[] playbackSpeeds = new float[]{1.0f, 1.5f, 2.0f, 3.0f};
+    private final TextView[] playbackSpeedButtons = new TextView[4];
     private float selectedPlaybackSpeed = 1.0f;
+    private android.view.View controlsActions, speedControls;
+    private TextView showControlsButton;
     private String server, token, userId, itemId, mediaSourceId, playSessionId, playMethod;
     private JSONArray streams = new JSONArray();
     private long resumeMs;
@@ -102,24 +104,27 @@ public final class JellyfinPlayerActivity extends Activity {
             rootView = root;
             root.setBackgroundColor(Color.BLACK);
             root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+            // Compact StreamHub-style action chips along the top edge.
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
             actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             actions.addView(action("Audio", () -> chooseTrack(C.TRACK_TYPE_AUDIO)));
             actions.addView(action("Subtitle", () -> chooseTrack(C.TRACK_TYPE_TEXT)));
-            actions.addView(action("More to Watch", this::loadMoreToWatch));
+            actions.addView(action("More", this::loadMoreToWatch));
+            actions.addView(action("Hide", this::hidePlayerTabs));
+            controlsActions = actions;
             FrameLayout.LayoutParams actionLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
             actionLp.setMargins(0, dp(10), dp(10), 0);
             root.addView(actions, actionLp);
 
-            // Direct-touch speed presets stay outside the native transport controls,
-            // so they are easy to reach without opening a settings dialog.
-            LinearLayout speedControls = new LinearLayout(this);
-            speedControls.setOrientation(LinearLayout.HORIZONTAL);
-            speedControls.setGravity(Gravity.CENTER_VERTICAL);
-            speedControls.setPadding(dp(5), dp(4), dp(5), dp(4));
-            speedControls.setBackground(Home.rounded(0xCC08111F, dp(12)));
-            String[] speedLabels = new String[]{"1.0×", "1.5×", "2.0×"};
+            // Playback speed is a vertical rail on the right, ordered from 1x
+            // at the top to 3x at the bottom, with large touch targets.
+            LinearLayout speedRail = new LinearLayout(this);
+            speedRail.setOrientation(LinearLayout.VERTICAL);
+            speedRail.setGravity(Gravity.CENTER_HORIZONTAL);
+            speedRail.setPadding(dp(5), dp(5), dp(5), dp(5));
+            speedRail.setBackground(Home.rounded(0xCC08111F, dp(12)));
+            String[] speedLabels = new String[]{"1×", "1.5×", "2×", "3×"};
             for (int i = 0; i < playbackSpeeds.length; i++) {
                 final int speedIndex = i;
                 TextView speedButton = new TextView(this);
@@ -129,19 +134,27 @@ public final class JellyfinPlayerActivity extends Activity {
                 speedButton.setTextSize(13);
                 speedButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
                 speedButton.setGravity(Gravity.CENTER);
-                speedButton.setMinWidth(dp(52));
-                speedButton.setMinHeight(dp(48));
-                speedButton.setPadding(dp(9), dp(7), dp(9), dp(7));
+                speedButton.setMinWidth(dp(56));
+                speedButton.setMinHeight(dp(46));
+                speedButton.setPadding(dp(8), dp(6), dp(8), dp(6));
                 speedButton.setFocusable(true);
                 speedButton.setClickable(true);
                 speedButton.setOnClickListener(v -> setPlaybackSpeed(playbackSpeeds[speedIndex]));
-                LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(-2, -2);
-                if (i > 0) speedLp.leftMargin = dp(3);
-                speedControls.addView(speedButton, speedLp);
+                LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(-1, -2);
+                if (i > 0) speedLp.topMargin = dp(4);
+                speedRail.addView(speedButton, speedLp);
             }
-            FrameLayout.LayoutParams speedLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-            speedLp.setMargins(dp(10), dp(10), 0, 0);
-            root.addView(speedControls, speedLp);
+            speedControls = speedRail;
+            FrameLayout.LayoutParams speedLp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | Gravity.END);
+            speedLp.setMargins(0, 0, dp(10), 0);
+            root.addView(speedRail, speedLp);
+
+            // Small restore chip remains reachable after the tabs are hidden.
+            showControlsButton = action("SHOW", this::showPlayerTabs);
+            showControlsButton.setVisibility(android.view.View.GONE);
+            FrameLayout.LayoutParams showLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+            showLp.setMargins(0, dp(10), dp(10), 0);
+            root.addView(showControlsButton, showLp);
             updatePlaybackSpeedButtons();
             setContentView(root);
             view.setPlayer(player);
@@ -178,8 +191,20 @@ public final class JellyfinPlayerActivity extends Activity {
         }
     }
 
+    private void hidePlayerTabs() {
+        if (controlsActions != null) controlsActions.setVisibility(android.view.View.GONE);
+        if (speedControls != null) speedControls.setVisibility(android.view.View.GONE);
+        if (showControlsButton != null) showControlsButton.setVisibility(android.view.View.VISIBLE);
+    }
+
+    private void showPlayerTabs() {
+        if (controlsActions != null) controlsActions.setVisibility(android.view.View.VISIBLE);
+        if (speedControls != null) speedControls.setVisibility(android.view.View.VISIBLE);
+        if (showControlsButton != null) showControlsButton.setVisibility(android.view.View.GONE);
+    }
+
     private void setPlaybackSpeed(float speed) {
-        if (player == null || speed < 0.5f || speed > 2.0f) return;
+        if (player == null || speed < 0.5f || speed > 3.0f) return;
         selectedPlaybackSpeed = speed;
         player.setPlaybackParameters(new PlaybackParameters(speed));
         updatePlaybackSpeedButtons();
