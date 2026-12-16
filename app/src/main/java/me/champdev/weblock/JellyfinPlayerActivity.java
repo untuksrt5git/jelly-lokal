@@ -55,6 +55,10 @@ public final class JellyfinPlayerActivity extends Activity {
     private float selectedPlaybackSpeed = 1.0f;
     private android.view.View controlsActions, speedControls;
     private TextView showControlsButton, scrubLabel, fullscreenButton;
+    private LinearLayout gestureIndicator;
+    private TextView gestureIcon;
+    private android.view.View gestureFill;
+    private FrameLayout gestureTrack;
     private boolean fullscreenLandscape;
     private boolean controlsHidden;
     private int lastOrientation = Configuration.ORIENTATION_UNDEFINED;
@@ -65,7 +69,7 @@ public final class JellyfinPlayerActivity extends Activity {
     private float scrubDownX, scrubDownY;
     private long scrubStartMs, scrubTargetMs;
     private final Runnable hideScrubLabel = () -> {
-        if (scrubLabel != null && !scrubActive) scrubLabel.setVisibility(android.view.View.GONE);
+        if (gestureIndicator != null && !scrubActive) gestureIndicator.setVisibility(android.view.View.GONE);
     };
     private String server, token, userId, itemId, mediaSourceId, playSessionId, playMethod;
     private JSONArray streams = new JSONArray();
@@ -179,10 +183,31 @@ public final class JellyfinPlayerActivity extends Activity {
             scrubLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             scrubLabel.setGravity(Gravity.CENTER);
             scrubLabel.setPadding(dp(16), dp(10), dp(16), dp(10));
-            scrubLabel.setBackground(Home.rounded(0xDD08111F, dp(12)));
-            scrubLabel.setVisibility(android.view.View.GONE);
-            FrameLayout.LayoutParams scrubLabelLp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
-            root.addView(scrubLabel, scrubLabelLp);
+            scrubLabel.setBackgroundColor(Color.TRANSPARENT);
+            scrubLabel.setGravity(Gravity.CENTER);
+            scrubLabel.setTextSize(13);
+            scrubLabel.setPadding(0, dp(7), 0, 0);
+            gestureIndicator = new LinearLayout(this);
+            gestureIndicator.setOrientation(LinearLayout.VERTICAL);
+            gestureIndicator.setGravity(Gravity.CENTER_HORIZONTAL);
+            gestureIndicator.setPadding(dp(16), dp(12), dp(16), dp(10));
+            gestureIndicator.setBackground(Home.rounded(0xB0000000, dp(18)));
+            gestureIcon = new TextView(this);
+            gestureIcon.setTextColor(Color.WHITE);
+            gestureIcon.setTextSize(23);
+            gestureIcon.setGravity(Gravity.CENTER);
+            gestureIndicator.addView(gestureIcon, new LinearLayout.LayoutParams(dp(34), dp(30)));
+            gestureTrack = new FrameLayout(this);
+            gestureTrack.setBackground(Home.rounded(0x55FFFFFF, dp(4)));
+            gestureFill = new android.view.View(this);
+            gestureFill.setBackground(Home.rounded(0xFF4DA3FF, dp(4)));
+            gestureTrack.addView(gestureFill, new FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM));
+            LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(dp(8), dp(92));
+            trackLp.topMargin = dp(8);
+            gestureIndicator.addView(gestureTrack, trackLp);
+            gestureIndicator.addView(scrubLabel, new LinearLayout.LayoutParams(dp(132), -2));
+            gestureIndicator.setVisibility(android.view.View.GONE);
+            root.addView(gestureIndicator, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
             showControlsButton = action("SHOW", this::showPlayerTabs);
             showControlsButton.setVisibility(android.view.View.GONE);
@@ -296,19 +321,22 @@ public final class JellyfinPlayerActivity extends Activity {
                 if (duration <= 0 || duration == C.TIME_UNSET) return true;
                 long delta = Math.round(duration * dx / (target.getWidth() * 1.5d));
                 scrubTargetMs = Math.max(0, Math.min(duration, scrubStartMs + delta));
-                scrubLabel.setText((delta >= 0 ? "+" : "−") + clockMs(Math.abs(delta))
-                    + "     " + clockMs(scrubTargetMs) + " / " + clockMs(duration));
+                 scrubLabel.setText((delta >= 0 ? "+" : "−") + clockMs(Math.abs(delta))
+                    + "  " + clockMs(scrubTargetMs) + " / " + clockMs(duration));
+                updateGestureIndicator(1, duration <= 0 ? 0f : (float) scrubTargetMs / duration);
             } else if (gestureMode == 2) {
                 float value = clamp01(gestureStartValue - dy / Math.max(1f, target.getHeight() * 0.72f));
                 setBrightness(value);
-                scrubLabel.setText("☼  Brightness  " + Math.round(value * 100) + "%");
+                scrubLabel.setText("Brightness  " + Math.round(value * 100) + "%");
+                updateGestureIndicator(2, value);
             } else if (gestureMode == 3) {
                 float value = clamp01(gestureStartValue - dy / Math.max(1f, target.getHeight() * 0.72f));
                 setVolume(value);
-                scrubLabel.setText("♪  Volume  " + Math.round(value * 100) + "%");
+                scrubLabel.setText("Volume  " + Math.round(value * 100) + "%");
+                updateGestureIndicator(3, value);
             }
-            scrubLabel.setVisibility(android.view.View.VISIBLE);
-            scrubLabel.bringToFront();
+            gestureIndicator.setVisibility(android.view.View.VISIBLE);
+            gestureIndicator.bringToFront();
             if (controlsActions != null) controlsActions.bringToFront();
             if (speedControls != null && speedControls.getVisibility() == android.view.View.VISIBLE)
                 speedControls.bringToFront();
@@ -323,13 +351,23 @@ public final class JellyfinPlayerActivity extends Activity {
             if (handled) {
                 main.removeCallbacks(hideScrubLabel);
                 main.postDelayed(hideScrubLabel, gestureMode == 1 ? 1100 : 850);
-            } else if (scrubLabel != null) {
-                scrubLabel.setVisibility(android.view.View.GONE);
+            } else if (gestureIndicator != null) {
+                gestureIndicator.setVisibility(android.view.View.GONE);
             }
             gestureMode = 0;
             return handled;
         }
         return scrubActive;
+    }
+
+    private void updateGestureIndicator(int mode, float value) {
+        if (gestureIcon == null || gestureFill == null || gestureTrack == null) return;
+        gestureIcon.setText(mode == 2 ? "☼" : mode == 3 ? "♪" : "↔");
+        int trackHeight = gestureTrack.getHeight() > 0 ? gestureTrack.getHeight() : dp(92);
+        android.widget.FrameLayout.LayoutParams lp =
+            (android.widget.FrameLayout.LayoutParams) gestureFill.getLayoutParams();
+        lp.height = Math.max(0, Math.min(trackHeight, Math.round(trackHeight * clamp01(value))));
+        gestureFill.setLayoutParams(lp);
     }
 
     private float clamp01(float value) { return Math.max(0f, Math.min(1f, value)); }
