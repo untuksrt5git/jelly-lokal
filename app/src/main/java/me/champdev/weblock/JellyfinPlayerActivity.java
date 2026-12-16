@@ -54,7 +54,8 @@ public final class JellyfinPlayerActivity extends Activity {
     private final TextView[] playbackSpeedButtons = new TextView[4];
     private float selectedPlaybackSpeed = 1.0f;
     private android.view.View controlsActions, speedControls;
-    private TextView showControlsButton, scrubLabel;
+    private TextView showControlsButton, scrubLabel, fullscreenButton;
+    private boolean fullscreenLandscape;
     private boolean controlsHidden;
     private int lastOrientation = Configuration.ORIENTATION_UNDEFINED;
     private boolean scrubTracking, scrubActive;
@@ -131,6 +132,8 @@ public final class JellyfinPlayerActivity extends Activity {
             actions.addView(action("Audio", () -> chooseTrack(C.TRACK_TYPE_AUDIO)));
             actions.addView(action("Subtitle", () -> chooseTrack(C.TRACK_TYPE_TEXT)));
             actions.addView(action("More", this::loadMoreToWatch));
+            fullscreenButton = action("Full", this::toggleFullscreen);
+            actions.addView(fullscreenButton);
             actions.addView(action("Hide", this::hidePlayerTabs));
             controlsActions = actions;
             FrameLayout.LayoutParams actionLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
@@ -463,6 +466,23 @@ public final class JellyfinPlayerActivity extends Activity {
         rootView.invalidate();
         // Do not fade the entire video surface during rotation; only controls
         // are re-laid out, so the picture remains visually stable.
+    }
+
+    private void toggleFullscreen() {
+        if (view == null) return;
+        fullscreenLandscape = !fullscreenLandscape;
+        if (fullscreenLandscape) {
+            // Dedicated landscape fill mode, similar to a browser video player's
+            // expand control. ZOOM fills the display without stretching the image.
+            view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
+            if (fullscreenButton != null) fullscreenButton.setText("Exit");
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        } else {
+            view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            if (fullscreenButton != null) fullscreenButton.setText("Full");
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+        }
+        applyImmersiveFullscreen();
     }
 
     private void setPlaybackSpeed(float speed) {
