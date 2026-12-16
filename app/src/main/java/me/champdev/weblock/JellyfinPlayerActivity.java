@@ -445,9 +445,9 @@ public final class JellyfinPlayerActivity extends Activity {
                         int total = episodeResponse.optInt("TotalRecordCount", -1);
                         if (page.length() < pageSize || (total >= 0 && startIndex >= total)) break;
                     }
+                    if (firstUnplayed == null && startIndex >= maxEpisodes)
+                        throw new IOException("Series exceeds the safe episode scan limit (2000); refusing to choose an incomplete fallback");
                     playable = firstUnplayed != null ? firstUnplayed : lastValid;
-                    if (playable == null && startIndex >= maxEpisodes)
-                        throw new IOException("Series exceeds the safe episode scan limit (2000)");
                     if (playable == null) throw new IOException("No playable episodes found for this series");
                 }
                 String nextItemId = playable.optString("Id", "");
