@@ -2978,9 +2978,13 @@ public class PlayerActivity extends Activity {
             acts.add(() -> { player.seekTo(0); player.play(); say(App.t(R.string.player_from_start)); });
             icons.add(R.drawable.ic_p_restart);
         }
-        labels.add(App.t(R.string.player_home));
-        acts.add(() -> Home.goHome(this));
-        icons.add(R.drawable.ic_p_home);
+        // Jelly Lokal is a Jellyfin-only app: never expose the StreamHub home screen
+        // from the transplanted player's More sheet.
+        if (!getIntent().hasExtra("jellyfinItemId")) {
+            labels.add(App.t(R.string.player_home));
+            acts.add(() -> Home.goHome(this));
+            icons.add(R.drawable.ic_p_home);
+        }
         int[] ids = new int[icons.size()];
         for (int i = 0; i < ids.length; i++) ids[i] = icons.get(i);
         sheet(App.t(R.string.player_more), labels.toArray(new String[0]), ids, (d, i) -> acts.get(i).run());
