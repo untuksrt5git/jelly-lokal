@@ -868,7 +868,8 @@ public class PlayerActivity extends Activity {
             bottomBar.setPadding(pad2 + l, dp(30), pad2 + r, dp(10) + bt);
             return in;
         });
-        root.setOnClickListener(v -> { if (hudTapRestored) { hudTapRestored = false; return; } if (panel != null) closePanel(); else if (controls.getVisibility() == View.VISIBLE) hideControls(); else showControls(); });
+        // Keep the root in the touch dispatch path; single/double taps are handled by GestureDetector in swipe().
+        root.setClickable(true);
         root.setOnTouchListener(this::swipe);
         setContentView(root);
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
@@ -941,6 +942,16 @@ public class PlayerActivity extends Activity {
     boolean swipe(View v, MotionEvent ev) {
         if (taps == null) taps = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
+
+            // A confirmed single tap toggles the HUD. GestureDetector withholds this callback
+            // when a second tap arrives, so double-tap seek/play remains unambiguous.
+            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                if (inPip) return false;
+                if (panel != null) closePanel();
+                else if (controls.getVisibility() == View.VISIBLE) hideControls();
+                else showControls();
+                return true;
+            }
 
             // Hold: the right half plays at 2x, the left half goes back at 2x, until you let go
             @Override public void onLongPress(MotionEvent e) {
@@ -2264,40 +2275,6 @@ public class PlayerActivity extends Activity {
     static String clock(long ms) {
         long s = Math.max(0, ms) / 1000;
         return s >= 3600 ? String.format(Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String.format(Locale.US, "%d:%02d", s / 60, s % 60);
-    }
-
-    // Immersive mode can consume the first tap while Android reveals transient system bars.
-    // Detect a real tap at Activity level as a fallback so the player HUD can always be
-    // brought back without relying solely on the root view's click dispatch.
-    private float hudTapX, hudTapY;
-    private boolean hudTapCandidate;
-    private boolean hudTapRestored;
-
-    @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        if (!inPip && controls != null && controls.getVisibility() != View.VISIBLE) {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                hudTapRestored = false;
-                hudTapX = event.getX();
-                hudTapY = event.getY();
-                hudTapCandidate = true;
-            } else if (action == MotionEvent.ACTION_MOVE && hudTapCandidate) {
-                float slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
-                if (Math.abs(event.getX() - hudTapX) > slop || Math.abs(event.getY() - hudTapY) > slop)
-                    hudTapCandidate = false;
-            } else if (action == MotionEvent.ACTION_CANCEL) {
-                hudTapCandidate = false;
-            } else if (action == MotionEvent.ACTION_UP && hudTapCandidate) {
-                hudTapCandidate = false;
-                hudTapRestored = true;
-                showControls();
-            }
-        }
-        boolean handled = super.dispatchTouchEvent(event);
-        // The fallback above already revealed the HUD. Clear the one-event guard after
-        // the root has had a chance to receive ACTION_UP and dispatch its click.
-        if (event.getActionMasked() == MotionEvent.ACTION_UP && hudTapRestored) hudTapRestored = false;
-        return handled;
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
