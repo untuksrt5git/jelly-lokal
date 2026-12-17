@@ -1274,6 +1274,24 @@ public class PlayerActivity extends Activity {
         return Math.min(screen > 0 ? screen : 1080, memory);
     }
 
+    /** Jellyfin can Direct Play the source up to the physical display height.
+     * Do not apply StreamHub's low-memory 720p/1080p heuristic to Jellyfin: it can
+     * silently select a lower-resolution rendition and make the picture look soft.
+     */
+    static int jellyfinMaxHeight(Context c) {
+        int screen = 0;
+        try {
+            android.hardware.display.DisplayManager dm =
+                c.getSystemService(android.hardware.display.DisplayManager.class);
+            android.view.Display display = dm == null ? null : dm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+            if (display != null) {
+                for (android.view.Display.Mode mode : display.getSupportedModes())
+                    screen = Math.max(screen, Math.min(mode.getPhysicalWidth(), mode.getPhysicalHeight()));
+            }
+        } catch (RuntimeException ignored) { }
+        return screen > 0 ? screen : 1080;
+    }
+
     static int maxHeight(Context c) {
         int set = App.prefs.getInt("maxQuality", 0);
         return set > 0 ? set : autoMaxHeight(c);
@@ -1773,7 +1791,8 @@ public class PlayerActivity extends Activity {
         // Add-on subtitle URLs are not enabled until their contents have been downloaded and identified.
         // This avoids showing a selectable track that silently fails because its extension/MIME is wrong.
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            .setPreferredAudioLanguages(audioLanguages()).setMaxVideoSize(Integer.MAX_VALUE, maxHeight(this)).build());
+            .setPreferredAudioLanguages(audioLanguages()).setMaxVideoSize(Integer.MAX_VALUE,
+                getIntent().hasExtra("jellyfinItemId") ? jellyfinMaxHeight(this) : maxHeight(this)).build());
         player.addAnalyticsListener(stats);
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) {
