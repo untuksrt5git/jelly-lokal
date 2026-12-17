@@ -12,10 +12,10 @@ VERSION_CODE=${VERSION_CODE:-22721}
 VERSION_NAME=${VERSION_NAME:-1.0.0-jellylokal.1}   # CI overrides both from the release tag
 VERSION="--version-code $VERSION_CODE --version-name $VERSION_NAME"
 cd "$(dirname "$0")"
+rm -rf build && mkdir -p build/classes
 # Jelly Lokal only needs the Sinhala subtitle font from the shared asset set.
 mkdir -p build/jelly-assets
 cp assets/NotoSansSinhala-Regular.ttf build/jelly-assets/
-rm -rf build && mkdir -p build/classes
 
 # Release key, created once. Back up release.jks + release.pass: updates need the same key.
 if [ ! -f release.jks ]; then
