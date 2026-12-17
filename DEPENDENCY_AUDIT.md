@@ -64,3 +64,9 @@ The Playing / Progress / Stopped session-report lifecycle has been moved from Pl
 - PlayerActivity supplies the current Media3 player position and selected Jellyfin audio/subtitle indices, and reads reporter state through small accessors for retry/UI decisions.
 - Requests retain the configured-origin network policy, X-Emby token and MediaBrowser authorization headers, disabled redirects, bounded error-body reads, and queue ordering.
 - Player controls, seek/gesture implementation, Media3 track selection and subtitle UI remain in PlayerActivity and are not changed by this extraction.
+
+## Manifest-rooted compilation
+
+The Android build now invokes javac from the five components registered in AndroidManifest.xml: App, JellyfinActivity, PlayerActivity, DownloadsActivity and DownloadService. The source path is src:build, so javac follows compile-time dependencies automatically. Unreferenced legacy source files are no longer compiled or passed to D8 by default. This is safer than maintaining a hand-written list of dozens of helper files and means a newly introduced direct dependency is picked up automatically.
+
+Runtime-only or reflection-only dependencies still require an explicit audit. The current manifest and active-root sources were checked for reflective class loading before switching the compiler roots. The build prints the number of compiled classes as a visibility aid.

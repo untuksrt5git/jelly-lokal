@@ -32,8 +32,18 @@ $BT/aapt2 compile --dir res -o build/res.zip
 mkdir -p build/flavor-tv && echo tv > build/flavor-tv/flavor
 $BT/aapt2 link -o build/r.apk -I "$JAR" --manifest AndroidManifest.xml --custom-package me.champdev.weblock build/res.zip -A build/jelly-assets -A build/flavor-tv --java build \
   --min-sdk-version 26 --target-sdk-version 34 $VERSION
+# Compile from the actual manifest entry points. javac follows source dependencies from
+# src/ instead of compiling every inherited website/IPTV class in the repository.
+APP_SOURCES="src/me/champdev/weblock/App.java \
+src/me/champdev/weblock/JellyfinActivity.java \
+src/me/champdev/weblock/PlayerActivity.java \
+src/me/champdev/weblock/DownloadsActivity.java \
+src/me/champdev/weblock/DownloadService.java \
+build/me/champdev/weblock/R.java"
 javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-lambda-stubs.jar" -classpath "$LIBS" \
-  -d build/classes $(find src build/me -name '*.java')
+  -sourcepath "src:build" -d build/classes $APP_SOURCES
+COMPILED_CLASSES=$(find build/classes -type f -name '*.class' | wc -l | tr -d ' ')
+echo "Compiled $COMPILED_CLASSES classes from Jelly Lokal manifest dependency closure."
 # Compile DEX in release mode: strip debug-only metadata while keeping the full
 # class set until a reflection-safe R8 shrink pass has been validated separately.
 $BT/d8 --release --lib "$JAR" --min-api 26 --output build $(find build/classes -name '*.class') $(ls libs/*.jar)
