@@ -7,13 +7,12 @@ Jelly Lokal is a Jellyfin client for Android. The Android build compiles the nat
 | Component | Version in repository | License | Purpose |
 | --- | --- | --- | --- |
 | AndroidX Media3 (ExoPlayer) | 1.11.1 | Apache-2.0 | Native playback, stream extraction, HLS and DASH. |
-| AndroidX WebKit | 1.12.1 | Apache-2.0 | Kept for shared player support code that is still compiled; it is not the Jellyfin catalog UI. |
 | Guava (Android flavor) | 33.8.0-android | Apache-2.0 | Media3 support dependency, including upstream deserialization and hash-flooding fixes. |
 | AndroidX annotation-experimental | 1.3.1 | Apache-2.0 | Annotation support for bundled AndroidX libraries. |
 | AndroidX concurrent-futures | 1.2.0 | Apache-2.0 | Future interoperability support. |
 | failureaccess | 1.0.3 | Apache-2.0 | Guava runtime support dependency. |
 
-The JARs are vendored under `libs/`. Before compilation, `scripts/update-android-deps.sh` refreshes Guava and failureaccess from Maven Central and verifies their integrity.
+`libs/` contains the AndroidX/Media3 runtime libraries. Guava 33.8.0-android and failureaccess 1.0.3 are downloaded from Maven Central by `scripts/update-android-deps.sh` at build time and integrity-checked; the old vendored copies are not used.
 
 ## Fonts
 

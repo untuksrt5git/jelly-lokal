@@ -167,6 +167,6 @@ After CI showed the classes were excluded from the 60-class manifest-rooted buil
 - The home string groups now retain only the settings tab and audio-boost labels; the screen resource keeps only the current navigation message. Download and player strings are trimmed to active UI.
 - Removed 26 unused drawable resources and the unused `icon_bg` color while retaining all player/download icons and the adaptive launcher background, foreground and monochrome assets.
 - Resource file count changed from 118 to 63. The launcher foreground bitmap remains present because the adaptive icon XML references it.
-- The old AndroidX WebKit JAR is being removed because no current source/manifest/runtime component uses the WebView compatibility library. Media3, Guava, failureaccess, annotation and concurrent-futures dependencies remain.
+- The AndroidX WebKit JAR and old vendored Guava/failureaccess copies have been removed. The build refreshes verified Guava 33.8.0-android and failureaccess 1.0.3 before compilation; Media3, annotation and concurrent-futures runtime dependencies remain.
 
 Current known limitations: GitHub Actions signs these untrusted branch/PR builds with temporary keys; release signing has not been configured or matched to an installed APK. Physical-device regression scenarios have not yet been run. No claim of device-level playback verification is made.
