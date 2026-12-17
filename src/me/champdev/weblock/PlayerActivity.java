@@ -881,6 +881,7 @@ public class PlayerActivity extends Activity {
     float downX, downY, startLevel;
     long seekStartMs, seekTargetMs;
     boolean scrubbing;
+    boolean tapMoved;
     int swipeKind;   // 0 undecided, 1 brightness, 2 volume, 3 horizontal seek, -1 not a vertical swipe
     /** Settings, Player: swiping up and down on the picture changes the brightness (left half) and the volume (right half). On unless turned off. */
     static boolean swipeOn() {
@@ -941,12 +942,22 @@ public class PlayerActivity extends Activity {
 
     boolean swipe(View v, MotionEvent ev) {
         if (taps == null) taps = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
-            @Override public boolean onDown(MotionEvent e) { return true; }
+            @Override public boolean onDown(MotionEvent e) { tapMoved = false; return true; }
 
-            // A confirmed single tap toggles the HUD. GestureDetector withholds this callback
-            // when a second tap arrives, so double-tap seek/play remains unambiguous.
+            // Once GestureDetector classifies movement as scrolling, it can never become a HUD tap.
+            @Override public boolean onScroll(MotionEvent first, MotionEvent current, float distanceX, float distanceY) {
+                tapMoved = true;
+                return true;
+            }
+
+            @Override public boolean onFling(MotionEvent first, MotionEvent last, float velocityX, float velocityY) {
+                tapMoved = true;
+                return true;
+            }
+
+            // A confirmed single tap toggles the HUD. Movement is explicitly excluded.
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
-                if (inPip) return false;
+                if (inPip || tapMoved) return false;
                 if (panel != null) closePanel();
                 else if (controls.getVisibility() == View.VISIBLE) hideControls();
                 else showControls();
@@ -989,6 +1000,8 @@ public class PlayerActivity extends Activity {
                 if (swipeKind == 0) {
                     float slop = Math.max(dp(14), android.view.ViewConfiguration.get(this).getScaledTouchSlop());
                     if (Math.abs(dx) <= slop && Math.abs(dy) <= slop) return false;
+                    // Any intentional movement disqualifies this touch sequence from toggling the HUD.
+                    tapMoved = true;
                     if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
                         if (downX < dp(28) || downX > v.getWidth() - dp(28)
                             || player == null || player.isCurrentMediaItemLive()
