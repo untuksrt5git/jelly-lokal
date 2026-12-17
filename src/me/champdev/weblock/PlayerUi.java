@@ -108,11 +108,6 @@ final class PlayerUi {
         return null;
     }
 
-    void show(ImageView into, Bitmap b, View placeholder) {
-        into.setImageBitmap(b);
-        if (placeholder != null) placeholder.setVisibility(View.GONE);
-    }
-
     /** Jellyfin artwork uses the configured server origin only, with no credential redirects. */
     private static InputStream openImageStream(String address) throws Exception {
         java.net.URL target = new java.net.URL(address);
