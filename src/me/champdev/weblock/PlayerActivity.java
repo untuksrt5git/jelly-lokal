@@ -601,7 +601,51 @@ public class PlayerActivity extends Activity {
     }
 
     void buildUi() {
-        FrameLayout root = new FrameLayout(this);
+        FrameLayout root = new FrameLayout(this) {
+            @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
+                int action = ev.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    gestureDownPrepared = !isInteractiveTouchTarget(this, ev.getX(), ev.getY());
+                    gestureIntercepting = false;
+                    if (gestureDownPrepared) swipe(this, ev); // initialize coordinates and tap detector before a child can own the stream
+                    return false;
+                }
+                if (gestureIntercepting) return true;
+                if (action == MotionEvent.ACTION_MOVE && gestureDownPrepared) {
+                    float dx = ev.getX() - downX;
+                    float dy = ev.getY() - downY;
+                    float slop = dp(14);
+                    boolean horizontalSeek = !App.tv && player != null
+                        && !player.isCurrentMediaItemLive()
+                        && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)
+                        && downX > getWidth() * 0.12f && downX < getWidth() * 0.88f
+                        && downY > getHeight() * 0.12f && downY < getHeight() * 0.88f;
+                    boolean verticalControl = swipeOn()
+                        && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)
+                        && downX >= dp(28) && downX <= getWidth() - dp(28);
+                    if (horizontalSeek || verticalControl) {
+                        gestureIntercepting = true;
+                        return true; // cancel the child target and route the rest of this gesture to the player
+                    }
+                }
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    gestureDownPrepared = false;
+                }
+                return false;
+            }
+
+            @Override public boolean onTouchEvent(MotionEvent ev) {
+                if (gestureDownPrepared && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    // ACTION_DOWN was already passed to swipe() from onInterceptTouchEvent().
+                    return true;
+                }
+                gestureDownPrepared = false;
+                boolean handled = swipe(this, ev);
+                if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL)
+                    gestureIntercepting = false;
+                return handled || super.onTouchEvent(ev);
+            }
+        };
         playerRoot = root;
         root.setBackgroundColor(Color.BLACK);
         root.setDefaultFocusHighlightEnabled(false);   // a remote key would grey out the whole picture
@@ -935,7 +979,9 @@ public class PlayerActivity extends Activity {
         hudParams.leftMargin = dp(12);
         hudParams.rightMargin = dp(12);
         hudParams.bottomMargin = dp(8);
-        overlay.addView(scrubHud, hudParams);
+        // Keep the thin seek track attached to the player root so horizontal
+        // video scrubbing remains visible even while the main controls are hidden.
+        root.addView(scrubHud, hudParams);
         scrubHud.setVisibility(App.tv ? View.VISIBLE : View.GONE);
         tip = new TextView(this);
         tip.setTextColor(Color.WHITE);
@@ -1010,7 +1056,17 @@ public class PlayerActivity extends Activity {
         // Match StreamHub's event routing: receive the complete DOWN/MOVE/UP
         // sequence at the player root, not on a SurfaceView/TextureView that may
         // be replaced, resized, or covered by the control overlay.
-        root.setOnTouchListener(this::swipe);
+        root.setOnTouchListener((v, ev) -> {
+            if (gestureDownPrepared && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                gestureDownPrepared = false;
+                return true; // DOWN was initialized once by onInterceptTouchEvent().
+            }
+            gestureDownPrepared = false;
+            boolean handled = swipe(v, ev);
+            if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL)
+                gestureIntercepting = false;
+            return handled;
+        });
         setContentView(root);
         // The player root is the single owner of immersive flags. Do not let the
         // decor view independently overwrite them when focus returns after rotation.
@@ -1021,6 +1077,24 @@ public class PlayerActivity extends Activity {
 
     float downX, downY, startLevel;
     int swipeKind;   // 0 undecided, 1 brightness, 2 volume, -1 not a vertical swipe
+    boolean gestureDownPrepared, gestureIntercepting;
+
+    /** True only when the initial point belongs to an actual interactive child control. */
+    boolean isInteractiveTouchTarget(View view, float x, float y) {
+        if (view == null || view.getVisibility() != View.VISIBLE || !view.isEnabled()) return false;
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = group.getChildCount() - 1; i >= 0; i--) {
+                View child = group.getChildAt(i);
+                float cx = x - child.getLeft() + group.getScrollX();
+                float cy = y - child.getTop() + group.getScrollY();
+                if (cx >= 0 && cy >= 0 && cx < child.getWidth() && cy < child.getHeight()
+                    && isInteractiveTouchTarget(child, cx, cy)) return true;
+            }
+        }
+        return (view.isClickable() || view.isLongClickable() || view.isFocusable())
+            && x >= 0 && y >= 0 && x < view.getWidth() && y < view.getHeight();
+    }
 
     /** Settings, Player: swiping up and down on the picture changes the brightness (left half) and the volume (right half). On unless turned off. */
     static boolean swipeOn() {
