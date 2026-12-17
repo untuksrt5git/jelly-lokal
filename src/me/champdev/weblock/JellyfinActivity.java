@@ -448,7 +448,7 @@ public final class JellyfinActivity extends Activity {
         URL current = new URL(server + "/Items/" + android.net.Uri.encode(itemId)
             + "/Images/Primary?maxWidth=" + maxWidth);
         for (int hop = 0; hop <= 4; hop++) {
-            JellyfinNetworkPolicy.validate(context, current);
+            JellyfinNetworkPolicy.validate(this, current);
             String protocol = current.getProtocol();
             if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol))
                 throw new SecurityException("Unsupported Jellyfin image URL scheme");
