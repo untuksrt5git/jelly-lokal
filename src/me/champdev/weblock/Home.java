@@ -1926,20 +1926,7 @@ public class Home extends Activity {
             App.prefs.edit().putBoolean("adblock", !AdBlock.enabled()).apply();
             updateChips();
         }));
-        if (App.tv) {
-            // Casts from phones open the player by themselves only with "Display over other apps" (Android blocks a closed app otherwise)
-            TextView castValue = new TextView(this);
-            boolean ready = Cast.canOpen(this);
-            secBox.addView(settingRow(R.drawable.ic_p_cast, App.t(R.string.home_cast_title), App.t(ready ? R.string.home_cast_help_ready : R.string.home_cast_help_allow, Cast.tvName(this)), castValue, v -> {
-                try {
-                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
-                } catch (Exception e) {
-                    startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
-                }
-            }));
-            castValue.setText(App.t(ready ? R.string.home_ready : R.string.home_allow));
-            castValue.setTextColor(ready ? GREEN : ACCENT);
-        }
+
         TextView urlValue = new TextView(this);
         secBox.addView(settingRow(R.drawable.ic_language, App.t(R.string.home_address_bar), App.t(App.tv ? R.string.home_address_bar_help_tv : R.string.home_address_bar_help_phone), urlValue, v -> {
             App.prefs.edit().putBoolean("urlbar", !App.prefs.getBoolean("urlbar", false)).apply();

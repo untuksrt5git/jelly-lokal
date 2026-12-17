@@ -69,9 +69,7 @@ public class PlayerActivity extends Activity {
     static final Map<String, Long> resume = new HashMap<>();
     // A server/quality switch happens on the page and starts a new stream: keep the position across it
     static long carryMs, carryAt;
-    static PlayerActivity current;   // the open player, for casts to this TV (Cast)
-    static final int REQ_CAST = 7, REQ_SUBTITLE = 8;
-    String casting;                  // the TV this video was sent to, while the phone is its remote
+    static final int REQ_SUBTITLE = 8;
     static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.25f, 2.5f, 2.75f, 3f};
     static final float[] QUICK_SPEEDS = {1f, 1.5f, 2f, 3f};
     static final int GESTURE_BAR_DP = 140;
@@ -95,7 +93,7 @@ public class PlayerActivity extends Activity {
     LinearLayout chipRow, speedRow;
     final TextView[] speedButtons = new TextView[QUICK_SPEEDS.length];
     final List<LinearLayout> chips = new ArrayList<>();
-    LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipAudio, chipSubs, chipDownload, chipMore;
+    LinearLayout chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipAudio, chipSubs, chipDownload, chipMore;
     Catalog.Title seriesInfo;   // the series playing, with its episodes (for Episodes and Next)
     View panel;                 // the Episodes list, over the video
     boolean shelfOpen;          // the panel is the strip of cards along the bottom (the controls stay on with it)
@@ -175,7 +173,6 @@ public class PlayerActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        current = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         String url = getIntent().getStringExtra("url");
         if (url == null) { finish(); return; }
@@ -810,7 +807,7 @@ public class PlayerActivity extends Activity {
         bar.addView(speedRow, new LinearLayout.LayoutParams(-1, -2));
 
         // One row of icon buttons: Previous / Next episode, Quality, Audio, Sub / Dub, Episodes, Servers, Subtitles, More (speed,
-        // boosts, zoom, from the start), Cast, Full screen. What each is set to shows under the title. Down puts the remote on them.
+        // boosts, zoom, from the start), Full screen. What each is set to shows under the title. Down puts the remote on them.
         chipRow = new LinearLayout(this);
         chipRow.setGravity(Gravity.CENTER);
         chipRow.setPadding(0, dp(4), 0, dp(4));   // room for the focus ring, top and bottom
@@ -830,7 +827,6 @@ public class PlayerActivity extends Activity {
         chipSubs = chip(R.drawable.ic_p_subs, () -> pickTrack(player.getCurrentTracks(), C.TRACK_TYPE_TEXT, App.t(R.string.player_subtitles), true));
         chipDownload = chip(R.drawable.ic_download, this::confirmDownload);
         chipMore = chip(R.drawable.ic_p_tune, this::more);
-        chipCast = chip(R.drawable.ic_p_cast, () -> { if (casting != null) openRemote(); else pickTv(); });
         chipRotate = chip(R.drawable.ic_p_fullscreen, () -> setRequestedOrientation(landscape()
             ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE));
         bar.addView(chipRow, new LinearLayout.LayoutParams(-1, -2));
@@ -1384,7 +1380,6 @@ public class PlayerActivity extends Activity {
             img.getLayoutParams().width = dp(30);
             img.requestLayout();
         }
-        show(chipCast, !App.tv && (casting != null || Cast.any()), casting != null ? App.t(R.string.cast_playing_on, casting) : App.t(R.string.cast_to_tv));
         // Under the title: the episode, then what is picked (quality, audio, Sub / Dub, subtitles, server)
         List<String> info = new ArrayList<>();
         if (!epText.isEmpty()) info.add(epText);
@@ -3800,7 +3795,7 @@ public class PlayerActivity extends Activity {
     };
 
     boolean canPip() {
-        return !App.tv && player != null && casting == null && !isFinishing()
+        return !App.tv && player != null && !isFinishing()
             && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
     }
 
@@ -3898,78 +3893,6 @@ public class PlayerActivity extends Activity {
     }
 
 
-    // ---- Cast (phone): send this video to a compatible receiver on the same Wi-Fi, then be its remote ----
-
-    void pickTv() {
-        java.util.List<String[]> list = Cast.targets();
-        String[] labels = new String[list.size() + 1];
-        for (int i = 0; i < list.size(); i++) labels[i] = list.get(i)[0];
-        labels[list.size()] = App.t(R.string.cast_rescan);
-        sheet(App.t(list.isEmpty() ? R.string.cast_no_tv : R.string.cast_to), labels, (d, i) -> {
-            if (i < list.size()) { castTo(list.get(i)); return; }
-            Cast.rescan(this);
-            say(App.t(R.string.cast_looking));
-            App.main.postDelayed(() -> { if (!isFinishing() && casting == null) pickTv(); }, 4000);
-        });
-    }
-
-    /** t = {label, "cast" or "app", name, host:port}: Google Cast through the phone, or the receiver app on the TV. */
-    void castTo(String[] t) {
-        if ("app".equals(t[1]) && Cast.pairedToken(t[3]).isEmpty()) {
-            android.widget.EditText code = new android.widget.EditText(this);
-            code.setSingleLine(true);
-            code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-            code.setHint("8-digit code shown in the TV notification");
-            new AlertDialog.Builder(this).setTitle("Pair with " + t[2]).setMessage("Enter the pairing code displayed in the receiver app notification on the TV.")
-                .setView(code).setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton("Pair", (d, w) -> {
-                    String entered = code.getText().toString().trim();
-                    if (!entered.matches("[0-9]{8}")) { say("Invalid pairing code."); return; }
-                    App.io.execute(() -> {
-                        try {
-                            Cast.pair(t[3], entered);
-                            App.main.post(() -> { if (!isFinishing()) castTo(t); });
-                        } catch (Exception e) {
-                            App.main.post(() -> Toast.makeText(this, "TV pairing failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
-                        }
-                    });
-                }).show();
-            return;
-        }
-        castToConnected(t);
-    }
-
-    void castToConnected(String[] t) {
-        String name = t[2];
-        say(App.t(R.string.cast_sending, name));
-        final org.json.JSONObject m;
-        try {
-            m = Cast.describe(getIntent(), player.getCurrentPosition()).put("live", player.isCurrentMediaItemLive()).put("title", title.getText().toString());
-        } catch (Exception e) { say(App.t(R.string.cast_failed)); return; }
-        Cast.Tv tv = t[1].equals("cast") ? new Chromecast(t[3]) : t[1].equals("dlna") ? new Dlna(t[3]) : new Cast.App2Tv(t[3]);
-        App.io.execute(() -> {
-            String why;
-            try { why = tv.start(m); } catch (Exception e) { android.util.Log.w(TAG, "cast", e); why = App.t(R.string.cast_unreachable, name); tv.close(); }
-            String err = why;
-            App.main.post(() -> {
-                if (isFinishing()) { if (err == null) tv.close(); return; }
-                if (err != null) { Toast.makeText(this, err, Toast.LENGTH_LONG).show(); return; }
-                if (Cast.session != null) Cast.session.close();
-                Cast.session = tv;
-                player.pause();
-                casting = name;
-                refreshChips();
-                openRemote();
-            });
-        });
-    }
-
-    void openRemote() {
-        if (Cast.session == null) { casting = null; refreshChips(); return; }
-        startActivityForResult(new android.content.Intent(this, Cast.Remote.class).putExtra("name", casting)
-            .putExtra("title", title.getText().toString()), REQ_CAST);
-    }
-
     void chooseSubtitleFile() {
         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         pick.addCategory(Intent.CATEGORY_OPENABLE);
@@ -4039,25 +3962,12 @@ public class PlayerActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, android.content.Intent data) {
         super.onActivityResult(req, res, data);
-        if (req == REQ_SUBTITLE) {
-            if (res == RESULT_OK && data != null && data.getData() != null) installLocalSubtitle(data.getData());
-            return;
-        }
-        if (req != REQ_CAST || player == null) return;
-        if (data != null && data.hasExtra("at")) {
-            // Stopped casting (or the TV closed the video): carry on here from where the TV was
-            casting = null;
-            long at = data.getLongExtra("at", 0);
-            if (at > 0) player.seekTo(at);
-            player.play();
-            say(App.t(R.string.cast_back));
-        } else say(App.t(R.string.cast_playing_remote, casting));
-        refreshChips();
+        if (req != REQ_SUBTITLE) return;
+        if (res == RESULT_OK && data != null && data.getData() != null) installLocalSubtitle(data.getData());
     }
 
     @Override protected void onDestroy() {
         try { unregisterReceiver(pipToggle); } catch (IllegalArgumentException ignored) { }
-        if (current == this) current = null;
         if (getIntent().hasExtra("jellyfinItemId")) {
             reportJellyfin("Stopped");
             // Let queued Playing/Progress/Stopped reports finish, then release the worker.
