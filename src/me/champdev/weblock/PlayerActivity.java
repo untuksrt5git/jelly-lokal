@@ -2283,18 +2283,13 @@ public class PlayerActivity extends Activity {
         return Math.min(0.3f, Math.min(a, z) == 0 ? 0 : Math.min(a, z) / (float) n + 0.004f);   // a hair more, so no sliver of the bar is left
     }
 
-    // Complete a control action without leaving the player in a stale swipe/hold
-    // state. Keep D-pad focus intact for Android TV; release only pressed/touch state.
-    void resetControlAndGestureStateAfterAction(View clickedView) {
+    // Clear only transient video gesture state before changing zoom.
+    // Do not intercept or re-route touch events; the player surface remains the
+    // sole gesture path, matching the StreamHub player.
+    void resetVideoGestureStateForZoom() {
         swipeKind = 0;
         centerScrubbing = false;
         pinching = false;
-        if (clickedView != null) clickedView.setPressed(false);
-    }
-
-    // Kept as a descriptive alias for the zoom entry points.
-    void resetVideoGestureStateForZoom() {
-        resetControlAndGestureStateAfterAction(null);
     }
 
     void zoomToDeviceFullscreen() {
