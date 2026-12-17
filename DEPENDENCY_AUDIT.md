@@ -93,3 +93,31 @@ The active player marker `PlayerActivity.current` remains intentionally: `WebAct
 
 
 Runtime-only or reflection-only dependencies still require explicit audit. Before deleting more source files, detach the legacy branches from PlayerActivity and inspect any class-name strings/callbacks that could load optional code dynamically. Keep the current source closure intact until that method-level split has its own passing build and playback regression test.
+
+
+## PlayerActivity web/catalog isolation — phase 8
+
+Commit `2389dd4e5e2a7976a02d705a917f24e20987c45b` removes the remaining direct browser/catalog playback branches from `PlayerActivity`:
+
+- Removed the online `Catalog` recommendation fallback and the `TitleActivity` handoff. The player recommendation action now targets the connected Jellyfin server only; `jellyfinMoreShelf()` and `playJellyfinItem()` remain.
+- Removed page-owned server and quality selection. Video quality selection now uses Media3 tracks; audio and subtitle track selection remain native Media3.
+- Removed legacy catalog episode discovery, previous/next episode actions, site-based Sub/Dub switching, and the legacy skip-intro/recap/credits overlay.
+- Removed webpage Continue Watching position writes and page-specific resume lookup from the player.
+- The page-derived title is no longer read from `WebActivity`; the player uses the title supplied in its launch Intent.
+
+The following playback paths are intentionally retained:
+
+- Jellyfin authenticated Media3 playback, same-origin/network validation, selected stream metadata and `JellyfinPlaybackReporter` Playing/Progress/Stopped lifecycle.
+- Media3 native video/audio/subtitle selection, inline/remote subtitle fetch, OpenSubtitles helpers, local subtitle upload, subtitle timing/synchronization and `Subs` preferences.
+- The shared player controls/gesture/seek/speed implementation, PlayerUi artwork helpers and picture-in-picture lifecycle.
+- Local download playback. `DownloadsActivity.play()` still calls `PlayerActivity.open()` with a local `file://` or `content://` URI and the `mime` extra. Keep this route when continuing cleanup.
+
+**Measured build result:**
+
+- Before this phase, Build #217 at `b23aa061ef564b31147ac5b60b80eb04c24495ca` compiled 181 classes; its uploaded ZIP was 5,955,665 bytes.
+- Build #219 at `2389dd4e5e2a7976a02d705a917f24e20987c45b` compiled 179 classes from the manifest dependency closure. `Skips` is now excluded. Uploaded ZIP: 5,942,633 bytes; SHA-256: `82cc7c132aebef6674984ecf6c0a0de2ae6f9778745d1aee1209ec0439c450c9`.
+- Build #219 and pull-request validation #218 both completed successfully.
+
+This is a two-class reduction from Build #217, not proof that the whole inherited browser/catalog stack has been pruned. `Catalog`, `Home`, `WebActivity`, `Nuvio`, `Warp`, and other legacy top-level classes are still in the compiler closure through other classes. Do not delete those files until the remaining `Home`/legacy activity dependency cycle, runtime reflection, manifest and callback references have been separately audited.
+
+Physical-device playback regression tests have **not** been run as part of CI. Before merging, verify on the target device: Jellyfin Playing → Progress → Stopped, seek/gesture/speed, resume, native and uploaded subtitles including sync, More to Watch, back navigation to Jellyfin, and local downloaded-file playback. Build #219 is CI-validated only; the PR remains open and unmerged.
