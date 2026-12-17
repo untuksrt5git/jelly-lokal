@@ -74,7 +74,7 @@ pack() { # $1 = tv | android, $2 = manifest, $3 = output name
     if [ -d lib ]; then zip -qr "$1.apk" lib; fi
   )
   $BT/zipalign -f -p 4 build/$1.apk build/$1-aligned.apk
-  $BT/apksigner sign --ks release.jks --ks-pass file:release.pass --v4-signing-enabled false --out "$3" build/$1-aligned.apk
+  $BT/apksigner sign --ks release.jks --ks-key-alias weblock --ks-pass file:release.pass --v4-signing-enabled false --out "$3" build/$1-aligned.apk
   # Verify the Jellyfin launcher, native player and download screen are registered.
   "$BT/aapt" dump xmltree "$3" AndroidManifest.xml | grep -q 'me.champdev.weblock.JellyfinActivity' || { echo "ERROR: JellyfinActivity missing from APK manifest: $3"; exit 1; }
   "$BT/aapt" dump xmltree "$3" AndroidManifest.xml | grep -q 'me.champdev.weblock.PlayerActivity' || { echo "ERROR: PlayerActivity missing from APK manifest: $3"; exit 1; }
