@@ -1,10 +1,18 @@
 package me.champdev.weblock;
 
+import android.app.Activity;
 import android.app.AlertDialog;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.content.res.ColorStateList;
 import android.text.TextUtils;
 import android.text.format.Formatter;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.ScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -18,8 +26,124 @@ import java.util.Map;
  * The download manager's screen: every download with its file path, progress, speed and connections. The buttons are icons: pause
  * while it runs, play (resume) while it is paused, play (open) when it is done, and the bin to delete it; the tick marks a finished one.
  */
-public class DownloadsActivity extends Home {
-    @Override boolean tabs() { return false; }
+public class DownloadsActivity extends Activity {
+    private static final int BG = 0xFF08111F, CARD = 0xFF111E31, NAV = 0xFF0B1728;
+    private static final int ACCENT = 0xFF28B8FF, TEXT = 0xFFF2F7FF, MUTED = 0xFF9AAAC0;
+    private static final int GREEN = 0xFF6EE7A0;
+
+    private ScrollView page;
+    private LinearLayout col;
+    private View firstCard;
+    private boolean restoringFocus;
+    private String savedFocusTag;
+    private int savedScrollY;
+
+    private int dp(float value) { return PlayerUi.dp(this, value); }
+    private int u(float tv, float phone) { return dp(App.tv ? tv : phone); }
+    private float sp(float tv, float phone) { return App.tv ? tv : phone; }
+
+    private TextView text(String value, float size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        if (bold) view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        return view;
+    }
+
+    private static GradientDrawable rounded(int color, int radius) {
+        return PlayerUi.rounded(color, radius);
+    }
+
+    @Override protected void onCreate(android.os.Bundle state) {
+        super.onCreate(state);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(NAV);
+        page = new ScrollView(this);
+        page.setBackgroundColor(BG);
+        page.setFillViewport(true);
+        col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int side = u(16, 10);
+        col.setPadding(side, App.tv ? side : dp(6), side, App.tv ? side : dp(12));
+        col.setClipToPadding(false);
+        col.setClipChildren(false);
+        page.addView(col);
+        setContentView(page);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        boolean restore = App.tv && savedFocusTag != null;
+        restoringFocus = restore;
+        build();
+        restoringFocus = false;
+        restoreAfterBuild(restore, savedFocusTag, savedScrollY);
+        col.removeCallbacks(refresh);
+        col.postDelayed(refresh, 1000);
+    }
+
+    @Override protected void onPause() {
+        col.removeCallbacks(refresh);
+        savedScrollY = page.getScrollY();
+        View focused = getCurrentFocus();
+        savedFocusTag = focused != null && focused.getTag() instanceof String
+            ? (String) focused.getTag() : null;
+        super.onPause();
+    }
+
+    private void restoreAfterBuild(boolean restore, String tag, int scrollY) {
+        page.post(() -> {
+            page.scrollTo(0, scrollY);
+            if (!App.tv) return;
+            View target = restore && tag != null ? col.findViewWithTag(tag) : null;
+            if (target == null) target = firstCard;
+            if (target != null) target.requestFocus();
+        });
+    }
+
+    private void rebuild() {
+        View focused = getCurrentFocus();
+        String tag = focused != null && focused.getTag() instanceof String
+            ? (String) focused.getTag() : null;
+        int scrollY = page.getScrollY();
+        boolean restore = App.tv && tag != null;
+        restoringFocus = restore;
+        build();
+        restoringFocus = false;
+        restoreAfterBuild(restore, tag, scrollY);
+    }
+
+    private void focusable(View view, int radius) {
+        view.setFocusable(true);
+        view.setClickable(true);
+        GradientDrawable ring = new GradientDrawable();
+        ring.setCornerRadius(radius);
+        ring.setStroke(dp(App.tv ? 3 : 2), ACCENT);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, ring);
+        view.setForeground(new RippleDrawable(ColorStateList.valueOf(0x332368A8),
+            states, rounded(ACCENT, radius)));
+        view.setOnFocusChangeListener((v, has) -> {
+            float scale = has && v.getWidth() > 0 ? 1.05f : 1f;
+            v.animate().scaleX(scale).scaleY(scale).translationZ(has ? dp(8) : 0)
+                .setDuration(120).start();
+            if (has) v.post(() -> reveal(v));
+        });
+        if (!(view.getBackground() instanceof GradientDrawable))
+            view.setBackground(rounded(CARD, radius));
+    }
+
+    private void reveal(View view) {
+        Rect bounds = new Rect();
+        view.getDrawingRect(bounds);
+        page.offsetDescendantRectToMyCoords(view, bounds);
+        int scrollY = page.getScrollY(), height = page.getHeight();
+        if (bounds.top - dp(64) < scrollY) page.smoothScrollTo(0, Math.max(0, bounds.top - dp(64)));
+        else if (bounds.bottom + dp(48) > scrollY + height)
+            page.smoothScrollTo(0, bounds.bottom + dp(48) - height);
+    }
+
 
     private int shown = -1;   // Downloads.version the list on screen was drawn for
     /** The numbers of one row, kept so the clock tick can update them in place. */
@@ -47,7 +171,7 @@ public class DownloadsActivity extends Home {
         super.onPause();
     }
 
-    @Override void build() {
+    private void build() {
         col.removeAllViews();
         firstCard = null;
         rows.clear();
@@ -61,7 +185,7 @@ public class DownloadsActivity extends Home {
         col.addView(hint);
         for (Downloads.Item it : list) col.addView(card(it));
         View first = firstCard;
-        if (App.tv && first != null && !skipFocus && !first.requestFocus()) col.post(first::requestFocus);
+        if (App.tv && first != null && !restoringFocus && !first.requestFocus()) col.post(first::requestFocus);
     }
 
     /**
