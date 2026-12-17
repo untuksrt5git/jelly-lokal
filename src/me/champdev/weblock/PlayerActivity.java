@@ -713,7 +713,7 @@ public class PlayerActivity extends Activity {
             house.setContentDescription(App.t(R.string.player_home));
             top.addView(house);
         }
-        if (!App.tv) {
+        if (!App.tv && !getIntent().hasExtra("jellyfinItemId")) {
             zoomTop = circle(R.drawable.ic_p_zoom, 40, this::zoomToDeviceFullscreen);
             zoomTop.setContentDescription(App.t(R.string.player_zoom_fill));
             LinearLayout.LayoutParams zoomLp = new LinearLayout.LayoutParams(dp(40), dp(40));
@@ -3041,9 +3041,11 @@ public class PlayerActivity extends Activity {
             acts.add(() -> startActivity(new android.content.Intent(this, DownloadsActivity.class)));
             icons.add(R.drawable.ic_download);
         }
-        labels.add(App.t(R.string.player_zoom_now, App.t(ZOOMS[zoom])));
-        acts.add(this::cycleZoom);
-        icons.add(R.drawable.ic_p_zoom);
+        if (!getIntent().hasExtra("jellyfinItemId")) {
+            labels.add(App.t(R.string.player_zoom_now, App.t(ZOOMS[zoom])));
+            acts.add(this::cycleZoom);
+            icons.add(R.drawable.ic_p_zoom);
+        }
         labels.add(App.t(R.string.player_debug_now, App.t(debugOn ? R.string.player_on : R.string.player_off)));
         acts.add(() -> setDebug(!debugOn));
         icons.add(R.drawable.ic_info);
