@@ -444,7 +444,9 @@ public final class JellyfinActivity extends Activity {
             connection.setReadTimeout(12000);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Accept", "application/json");
-            connection.setRequestProperty("Authorization", "MediaBrowser Client=\\\"Jelly Lokal\\\", Device=\\\"Android\\\", DeviceId=\\\"JellyLokal-Jellyfin-Android\\\", Version=\\\"1.0\\\", Token=\\\"" + token + "\\\"");
+            String authHeader = "MediaBrowser Client=\\\"Jelly Lokal\\\", Device=\\\"Android\\\", DeviceId=\\\"JellyLokal-Jellyfin-Android\\\", Version=\\\"1.0\\\"";
+            authHeader += ", Token=\\\"" + token + "\\\"";
+            connection.setRequestProperty("Authorization", authHeader);
             int code = connection.getResponseCode();
             if (code < 200 || code >= 300) {
                 if (code >= 300 && code < 400) throw new java.io.IOException("Jellyfin redirected the random movie request");
