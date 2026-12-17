@@ -72,6 +72,9 @@ jobs:
             printf '%s' "$KEYSTORE_PASS" > release.pass
             test -s release.jks
             test -s release.pass
+            echo "Stable release signing key loaded."
+          else
+            echo "::warning::KEYSTORE_B64 is not configured. This CI build uses a temporary signing key and cannot update-install over APKs signed by a different build."
           fi
 
       - name: Build
