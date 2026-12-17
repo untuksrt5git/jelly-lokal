@@ -73,6 +73,7 @@ public class PlayerActivity extends Activity {
     static final int REQ_CAST = 7, REQ_SUBTITLE = 8;
     String casting;                  // the TV this video was sent to, while the phone is its remote
     static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.25f, 2.5f, 2.75f, 3f};
+    static final float[] QUICK_SPEEDS = {1f, 1.5f, 2f, 3f};
     static final int GESTURE_BAR_DP = 140;
 
     ExoPlayer player;
@@ -91,7 +92,8 @@ public class PlayerActivity extends Activity {
     long pending = -1; // where the last seek key press is heading; the real seek happens once the key rests
     float videoRatio;
     long hideAt;
-    LinearLayout chipRow;
+    LinearLayout chipRow, speedRow;
+    final TextView[] speedButtons = new TextView[QUICK_SPEEDS.length];
     final List<LinearLayout> chips = new ArrayList<>();
     LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipAudio, chipSubs, chipDownload, chipMore;
     Catalog.Title seriesInfo;   // the series playing, with its episodes (for Episodes and Next)
@@ -771,6 +773,43 @@ public class PlayerActivity extends Activity {
         timeTotal.setPadding(dp(10), 0, 0, 0);
         row.addView(timeTotal);
         bar.addView(row);
+
+        // Dedicated compact speed controls: these are separate from the swipe surface and
+        // from fitChips(), so adding them never squeezes/reorders the existing action chips.
+        speedRow = new LinearLayout(this);
+        speedRow.setGravity(Gravity.CENTER);
+        speedRow.setOrientation(LinearLayout.HORIZONTAL);
+        speedRow.setClipChildren(false);
+        speedRow.setClipToPadding(false);
+        for (int i = 0; i < QUICK_SPEEDS.length; i++) {
+            final float speed = QUICK_SPEEDS[i];
+            TextView button = new TextView(this);
+            button.setText(speedLabel(speed));
+            button.setTextSize(13);
+            button.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            button.setGravity(Gravity.CENTER);
+            button.setSingleLine(true);
+            button.setTextColor(Color.WHITE);
+            button.setPadding(dp(7), 0, dp(7), 0);
+            button.setMinWidth(dp(42));
+            button.setBackground(speedButtonBackground());
+            button.setClickable(true);
+            button.setFocusable(App.tv);
+            button.setFocusableInTouchMode(App.tv);
+            button.setContentDescription("Playback speed " + speedLabel(speed));
+            if (android.os.Build.VERSION.SDK_INT >= 26) button.setTooltipText("Playback speed " + speedLabel(speed));
+            button.setOnClickListener(v -> setQuickSpeed(speed));
+            button.setOnFocusChangeListener((v, has) -> {
+                if (has) showTip(v);
+                else if (!inRow()) tip.setVisibility(View.GONE);
+            });
+            LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(dp(46), dp(32));
+            speedLp.setMargins(dp(3), dp(2), dp(3), dp(2));
+            speedRow.addView(button, speedLp);
+            speedButtons[i] = button;
+        }
+        bar.addView(speedRow, new LinearLayout.LayoutParams(-1, -2));
+
         // One row of icon buttons: Previous / Next episode, Quality, Audio, Sub / Dub, Episodes, Servers, Subtitles, More (speed,
         // boosts, zoom, from the start), Cast, Full screen. What each is set to shows under the title. Down puts the remote on them.
         chipRow = new LinearLayout(this);
@@ -1328,6 +1367,7 @@ public class PlayerActivity extends Activity {
         String off = App.t(R.string.player_off);
         show(chipSubs, text > 0 || canSearchSubs(), App.t(R.string.player_subs_now, subsOn ? textNow : off));
         float sp = player.getPlaybackParameters().speed;
+        updateSpeedButtons();
         show(chipDownload, canDownload(), App.t(R.string.player_download));
         show(chipMore, true, App.t(R.string.player_more));
         int[] next = episodeStep(1), prev = episodeStep(-1);
@@ -1421,20 +1461,33 @@ public class PlayerActivity extends Activity {
         tip.setVisibility(View.VISIBLE);
     }
 
-    // Put the remote on the action row (on) or give it back to play/seek (off)
+    // Put the remote on the action row (on) or give it back to play/seek (off).
+    // Speed buttons are a separate row, but participate in the same focus navigation.
     void rowFocus(boolean on) {
-        LinearLayout first = null;
+        View first = null;
         for (LinearLayout c : chips) {
             c.setFocusableInTouchMode(on);   // the emulator/phone may be in touch mode; focus must still work
             c.setFocusable(on);
             if (on && first == null && c.getVisibility() == View.VISIBLE) first = c;
         }
+        for (TextView b : speedButtons) {
+            if (b == null) continue;
+            b.setFocusableInTouchMode(on);
+            b.setFocusable(on);
+            if (on && first == null) first = b;
+        }
         if (on) { showControls(); if (first != null) first.requestFocus(); }
+    }
+
+    boolean isRowButton(View view) {
+        if (chips.contains(view)) return true;
+        for (TextView b : speedButtons) if (b == view) return true;
+        return false;
     }
 
     boolean inRow() {
         View f = getCurrentFocus();
-        return controls.getVisibility() == View.VISIBLE && f != null && chips.contains(f);
+        return controls.getVisibility() == View.VISIBLE && f != null && isRowButton(f);
     }
 
     // The stream's own requests go through WARP like the page's did (and straight out for LAN or a site on the bypass list)
@@ -2357,7 +2410,7 @@ public class PlayerActivity extends Activity {
                 if (down) {
                     View at = getCurrentFocus(), n = at == null ? null : at.focusSearch(k == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : View.FOCUS_DOWN);
                     if (n == seek) seek.requestFocus();
-                    else if (n != null && chips.contains(n)) n.requestFocus();
+                    else if (n != null && isRowButton(n)) n.requestFocus();
                     else if (k == KeyEvent.KEYCODE_DPAD_UP) rowFocus(false);
                     else if (chipEpisodes.getVisibility() == View.VISIBLE && r == 0) chipEpisodes.performClick();   // Down again: the strip of channels / more to watch
                 }
@@ -2396,6 +2449,59 @@ public class PlayerActivity extends Activity {
 
     static String speedLabel(float s) {
         return (s == (int) s ? String.valueOf((int) s) : String.valueOf(s)) + "x";
+    }
+
+    android.graphics.drawable.Drawable speedButtonBackground() {
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(0x66000000);
+        normal.setCornerRadius(dp(8));
+        normal.setStroke(dp(1), 0x88FFFFFF);
+
+        GradientDrawable active = new GradientDrawable();
+        active.setColor(Home.ACCENT);
+        active.setCornerRadius(dp(8));
+        active.setStroke(dp(1), Home.ACCENT);
+
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(0xAAFFFFFF);
+        focused.setCornerRadius(dp(8));
+        focused.setStroke(dp(2), Color.WHITE);
+
+        GradientDrawable activeFocused = new GradientDrawable();
+        activeFocused.setColor(Home.ACCENT);
+        activeFocused.setCornerRadius(dp(8));
+        activeFocused.setStroke(dp(2), Color.WHITE);
+
+        GradientDrawable pressed = new GradientDrawable();
+        pressed.setColor(0x55FFFFFF);
+        pressed.setCornerRadius(dp(8));
+        pressed.setStroke(dp(1), Color.WHITE);
+
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_selected, android.R.attr.state_focused}, activeFocused);
+        states.addState(new int[]{android.R.attr.state_selected}, active);
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, normal);
+        return states;
+    }
+
+    void updateSpeedButtons() {
+        if (speedButtons[0] == null) return;
+        float current = player == null ? 1f : player.getPlaybackParameters().speed;
+        for (int i = 0; i < speedButtons.length; i++) {
+            TextView button = speedButtons[i];
+            if (button == null) continue;
+            button.setSelected(Math.abs(current - QUICK_SPEEDS[i]) < 0.01f);
+            button.setTextColor(Color.WHITE);
+        }
+    }
+
+    void setQuickSpeed(float speed) {
+        if (player == null || isFinishing()) return;
+        player.setPlaybackSpeed(speed);
+        updateSpeedButtons();
+        showControls();   // keep the controls available briefly after the explicit selection
     }
 
     // The page's own server list, read from the page when the stream started
