@@ -690,15 +690,13 @@ public final class JellyfinActivity extends Activity {
                 JSONArray sources = r.optJSONArray("MediaSources");
                 if (sources == null || sources.length() == 0) throw new Exception("Jellyfin returned no media source");
                 JSONObject source = JellyfinPlayback.selectSource(sources);
-                String url = JellyfinPlayback.streamUrl(server, itemId, token, source);
+                String url = JellyfinPlayback.streamUrl(server, itemId, source);
                 String sourceId = source.optString("Id", "");
                 String playSessionId = r.optString("PlaySessionId");
                 JSONArray mediaStreams = source.optJSONArray("MediaStreams");
                 if (mediaStreams == null) mediaStreams = new JSONArray();
                 String playMethod = JellyfinPlayback.playMethod(source);
                 Map<String,String> headers = new HashMap<>();
-                headers.put("Authorization", "MediaBrowser Token=" + token);
-                headers.put("X-Emby-Token", token);
                 final String streamUrl = url;
                 final long startMs = resumeTicks / 10000L;
                 final String mediaStreamsJson = mediaStreams.toString();
@@ -706,7 +704,6 @@ public final class JellyfinActivity extends Activity {
                     if (generation != requestGeneration || isFinishing()) return;
                     Intent intent = PlayerActivity.open(this, streamUrl, "", headers, new ArrayList<>(), title);
                     intent.putExtra("jellyfinServer", server);
-                    intent.putExtra("jellyfinToken", token);
                     intent.putExtra("jellyfinUserId", userId);
                     intent.putExtra("jellyfinItemId", itemId);
                     intent.putExtra("jellyfinMediaSourceId", sourceId);
