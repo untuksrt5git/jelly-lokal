@@ -1766,8 +1766,18 @@ public class PlayerActivity extends Activity {
             @Override public void onIsPlayingChanged(boolean playing) {
                 update();
                 updatePip();
-                if (playing) hideAt = System.currentTimeMillis() + 3500;
-                else if (!scrubbing && android.os.SystemClock.elapsedRealtime() >= seekHudSuppressUntil) showControls();
+                if (playing) {
+                    hideAt = System.currentTimeMillis() + 3500;
+                } else {
+                    // A seek can temporarily stop rendering while ExoPlayer buffers.
+                    // Keep the HUD hidden for the whole buffering state, not just a fixed
+                    // timeout; a genuine pause in READY/ENDED state still reveals controls.
+                    boolean buffering = player != null && player.getPlaybackState() == Player.STATE_BUFFERING;
+                    if (!scrubbing && !buffering
+                            && android.os.SystemClock.elapsedRealtime() >= seekHudSuppressUntil) {
+                        showControls();
+                    }
+                }
             }
 
             @Override public void onVideoSizeChanged(VideoSize v) {
