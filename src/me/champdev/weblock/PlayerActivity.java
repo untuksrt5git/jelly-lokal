@@ -97,10 +97,6 @@ public class PlayerActivity extends Activity {
     long hideAt;
     LinearLayout chipRow;
     HorizontalScrollView chipScroll;
-    LinearLayout speedQuickRail;
-    TextView speedToggle;
-    boolean speedRailExpanded;
-    final float[] QUICK_SPEEDS = {1f, 1.5f, 2f, 3f};
     boolean fullscreenMode;
     ImageView fullscreenTop, zoomTop;
     android.view.ScaleGestureDetector pinchDetector;
@@ -827,62 +823,6 @@ public class PlayerActivity extends Activity {
         bar.addView(chipScroll, new LinearLayout.LayoutParams(-1, -2));
         overlay.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
-        // Four direct Jellyfin playback-speed buttons, kept separate from the
-        // StreamHub control row so the original player layout and gestures stay intact.
-        speedQuickRail = new LinearLayout(this);
-        speedQuickRail.setOrientation(LinearLayout.VERTICAL);
-        speedQuickRail.setGravity(Gravity.CENTER);
-        speedQuickRail.setPadding(dp(4), dp(5), dp(4), dp(5));
-        speedQuickRail.setBackground(rounded(0x9908101D));
-        speedToggle = new TextView(this);
-        speedToggle.setTextColor(Color.WHITE);
-        speedToggle.setTextSize(11);
-        speedToggle.setTypeface(null, android.graphics.Typeface.BOLD);
-        speedToggle.setGravity(Gravity.CENTER);
-        speedToggle.setSingleLine(true);
-        speedToggle.setPadding(dp(3), 0, dp(3), 0);
-        speedToggle.setBackground(rounded(0xCC263448));
-        speedToggle.setContentDescription("Show playback speed options");
-        speedToggle.setOnClickListener(v -> {
-            speedRailExpanded = !speedRailExpanded;
-            updateSpeedRailVisibility();
-        });
-        speedQuickRail.addView(speedToggle, new LinearLayout.LayoutParams(dp(48), dp(34)));
-        for (float quickSpeed : QUICK_SPEEDS) {
-            TextView speedButton = new TextView(this);
-            speedButton.setText(speedLabel(quickSpeed));
-            speedButton.setTextColor(Color.WHITE);
-            speedButton.setTextSize(12);
-            speedButton.setTypeface(null, android.graphics.Typeface.BOLD);
-            speedButton.setGravity(Gravity.CENTER);
-            speedButton.setFocusable(App.tv);
-            speedButton.setClickable(true);
-            speedButton.setTag(Float.valueOf(quickSpeed));
-            LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(dp(48), dp(36));
-            speedLp.bottomMargin = dp(4);
-            speedQuickRail.addView(speedButton, speedLp);
-            speedButton.setVisibility(View.GONE);
-            speedButton.setOnClickListener(v -> {
-                if (player == null) return;
-                float value = (Float) v.getTag();
-                // A speed selection is a completed control action, not a continuation
-                // of a swipe/seek gesture. Clear stale gesture flags before updating UI.
-                resetControlAndGestureStateAfterAction(v);
-                player.setPlaybackSpeed(value);
-                speedRailExpanded = false;
-                updateSpeedRailVisibility();
-                refreshQuickSpeedButtons();
-                refreshChips();
-                showControls();
-            });
-        }
-        FrameLayout.LayoutParams speedRailLp = new FrameLayout.LayoutParams(
-            dp(56), -2, Gravity.TOP | Gravity.RIGHT);
-        speedRailLp.topMargin = dp(72);
-        speedRailLp.rightMargin = dp(10);
-        overlay.addView(speedQuickRail, speedRailLp);
-        refreshQuickSpeedButtons();
-        updateSpeedRailVisibility();
         controls = overlay;
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
 
@@ -1096,7 +1036,6 @@ public class PlayerActivity extends Activity {
     };
 
     void holdStart(boolean forward) {
-        resetControlAndGestureStateAfterAction(null);
         holding = forward ? 1 : -1;
         hideControls();   // just the picture and the 2x label while held
         notice.setText(forward ? "2x  \u25B6\u25B6" : "\u25C0\u25C0  2x");
@@ -1115,7 +1054,6 @@ public class PlayerActivity extends Activity {
         if (holding == 1 && player != null) player.setPlaybackSpeed(heldSpeed);
         App.main.removeCallbacks(backStep);
         holding = 0;
-        resetControlAndGestureStateAfterAction(null);
         notice.setVisibility(View.GONE);
     }
 
@@ -1430,30 +1368,6 @@ public class PlayerActivity extends Activity {
         fpsFrames = 0;
     };
 
-    void updateSpeedRailVisibility() {
-        if (speedQuickRail == null || speedToggle == null) return;
-        float active = player == null ? 1f : player.getPlaybackParameters().speed;
-        speedToggle.setText(speedLabel(active) + (speedRailExpanded ? " ▲" : " ▼"));
-        speedToggle.setContentDescription(speedRailExpanded
-            ? "Hide playback speed options" : "Show playback speed options");
-        for (int i = 1; i < speedQuickRail.getChildCount(); i++)
-            speedQuickRail.getChildAt(i).setVisibility(speedRailExpanded ? View.VISIBLE : View.GONE);
-    }
-
-    void refreshQuickSpeedButtons() {
-        if (speedQuickRail == null || player == null) return;
-        float active = player.getPlaybackParameters().speed;
-        for (int i = 1; i < speedQuickRail.getChildCount(); i++) {
-            TextView button = (TextView) speedQuickRail.getChildAt(i);
-            float value = (Float) button.getTag();
-            boolean selected = Math.abs(active - value) < 0.01f;
-            button.setTextColor(selected ? Color.BLACK : Color.WHITE);
-            button.setBackground(rounded(selected ? Home.ACCENT : 0x6637465C));
-            button.setContentDescription("Playback speed " + speedLabel(value));
-        }
-        updateSpeedRailVisibility();
-    }
-
     // What each button shows right now: the actual quality, audio, subtitles, speed, zoom, server and episode
     void refreshChips() {
         if (player == null) return;
@@ -1488,7 +1402,6 @@ public class PlayerActivity extends Activity {
         String off = App.t(R.string.player_off);
         show(chipSubs, text > 0 || canSearchSubs(), App.t(R.string.player_subs_now, subsOn ? textNow : off));
         float sp = player.getPlaybackParameters().speed;
-        refreshQuickSpeedButtons();
         show(chipDownload, canDownload(), App.t(R.string.player_download));
         show(chipMore, true, App.t(R.string.player_more));
         int[] next = episodeStep(1), prev = episodeStep(-1);
@@ -2377,7 +2290,6 @@ public class PlayerActivity extends Activity {
         centerScrubbing = false;
         pinching = false;
         if (clickedView != null) clickedView.setPressed(false);
-        if (playerRoot != null) playerRoot.requestDisallowInterceptTouchEvent(false);
     }
 
     // Kept as a descriptive alias for the zoom entry points.
@@ -2701,7 +2613,6 @@ public class PlayerActivity extends Activity {
         for (int i = 0; i < labels.length; i++) labels[i] = speedLabel(SPEEDS[i]) + (SPEEDS[i] == player.getPlaybackParameters().speed ? "  \u2713" : "");
         sheet(App.t(R.string.player_speed), labels, (d, i) -> {
             if (player == null) return;
-            resetControlAndGestureStateAfterAction(null);
             player.setPlaybackSpeed(SPEEDS[i]);
             refreshQuickSpeedButtons();
             refreshChips();
