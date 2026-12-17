@@ -3151,10 +3151,10 @@ public class PlayerActivity extends Activity {
         List<Runnable> acts = new ArrayList<>();
         List<Integer> icons = new ArrayList<>();
         labels.add(App.t(R.string.player_speed_now, speedLabel(player.getPlaybackParameters().speed)));
-        acts.add(this::pickSpeed); // full speed range
+        acts.add(this::showQuickSpeedDialog); // one-tap quick choices: 1x, 1.5x, 2x, 3x
         icons.add(R.drawable.ic_p_speed);
-        labels.add("Quick speed (1x / 1.5x / 2x / 3x)");
-        acts.add(this::showQuickSpeedDialog);
+        labels.add("More speed options");
+        acts.add(this::pickSpeed); // retain the complete speed range
         icons.add(R.drawable.ic_p_speed);
         icons.add(R.drawable.ic_p_volume);
         labels.add(App.t(R.string.player_sound_boost_now, boostLabel(boost), voice == 0 ? App.t(R.string.player_off) : String.valueOf(voice)));
