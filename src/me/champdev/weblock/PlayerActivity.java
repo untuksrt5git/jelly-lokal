@@ -880,6 +880,7 @@ public class PlayerActivity extends Activity {
 
     float downX, downY, startLevel;
     long seekStartMs, seekTargetMs;
+    long seekHudSuppressUntil;
     boolean scrubbing;
     boolean tapMoved;
     long movedGestureDownTime = -1L;
@@ -1018,6 +1019,7 @@ public class PlayerActivity extends Activity {
                         seekStartMs = player.getCurrentPosition();
                         seekTargetMs = seekStartMs;
                         scrubbing = true;
+                        seekHudSuppressUntil = android.os.SystemClock.elapsedRealtime() + 3500L;
                         MotionEvent c = MotionEvent.obtain(ev);
                         c.setAction(MotionEvent.ACTION_CANCEL);
                         v.onTouchEvent(c);
@@ -1078,6 +1080,9 @@ public class PlayerActivity extends Activity {
                 swipeKind = 0;
                 if (finishedKind == 3) {
                     scrubbing = false;
+                    // ExoPlayer may report isPlaying=false while the seek buffers; do not let that
+                    // transient state reveal the full HUD after this horizontal gesture.
+                    seekHudSuppressUntil = android.os.SystemClock.elapsedRealtime() + 3500L;
                     if (!cancelled && player != null) {
                         player.seekTo(seekTargetMs);
                         pending = -1;
@@ -1761,7 +1766,8 @@ public class PlayerActivity extends Activity {
             @Override public void onIsPlayingChanged(boolean playing) {
                 update();
                 updatePip();
-                if (playing) hideAt = System.currentTimeMillis() + 3500; else showControls();
+                if (playing) hideAt = System.currentTimeMillis() + 3500;
+                else if (!scrubbing && android.os.SystemClock.elapsedRealtime() >= seekHudSuppressUntil) showControls();
             }
 
             @Override public void onVideoSizeChanged(VideoSize v) {
