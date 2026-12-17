@@ -56,7 +56,7 @@ public final class JellyfinPlayerActivity extends Activity {
     private float videoRatio;
     private FrameLayout rootView;
     private android.view.View recommendationPanel;
-    private final float[] playbackSpeeds = new float[]{1.0f, 1.5f, 2.0f, 3.0f};
+    private final float[] playbackSpeeds = StreamHubPlayerCore.SPEEDS;
     private final TextView[] playbackSpeedButtons = new TextView[4];
     private float selectedPlaybackSpeed = 1.0f;
     private android.view.View controlsActions, speedControls, transportControls, timelineControls;
@@ -476,7 +476,7 @@ public final class JellyfinPlayerActivity extends Activity {
             boolean commitSeek = gestureMode == 1 && scrubActive && action == MotionEvent.ACTION_UP;
             scrubTracking = false;
             scrubActive = false;
-            if (commitSeek) player.seekTo(scrubTargetMs);
+            if (commitSeek) StreamHubPlayerCore.seekTo(player, scrubTargetMs);
             if (handled) {
                 main.removeCallbacks(hideScrubLabel);
                 main.postDelayed(hideScrubLabel, gestureMode == 1 ? 1100 : 850);
@@ -734,9 +734,8 @@ public final class JellyfinPlayerActivity extends Activity {
     }
 
     private void setPlaybackSpeed(float speed) {
-        if (player == null || speed < 0.5f || speed > 3.0f) return;
+        if (!StreamHubPlayerCore.setSpeed(player, speed)) return;
         selectedPlaybackSpeed = speed;
-        player.setPlaybackParameters(new PlaybackParameters(speed));
         updatePlaybackSpeedButtons();
         main.removeCallbacks(autoHidePlayerTabs);
         main.postDelayed(autoHidePlayerTabs, 3500);
@@ -1133,10 +1132,7 @@ public final class JellyfinPlayerActivity extends Activity {
     }
 
     private void seekBy(long deltaMs) {
-        if (player == null || player.isCurrentMediaItemLive()) return;
-        long duration = player.getDuration();
-        if (duration <= 0 || duration == C.TIME_UNSET) return;
-        player.seekTo(Math.max(0, Math.min(duration, player.getCurrentPosition() + deltaMs)));
+        if (!StreamHubPlayerCore.seekBy(player, deltaMs)) return;
         updateTimeline();
         showPlayerTabs();
     }
