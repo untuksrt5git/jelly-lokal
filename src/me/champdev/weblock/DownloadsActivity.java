@@ -160,16 +160,6 @@ public class DownloadsActivity extends Activity {
         }
     };
 
-    @Override protected void onResume() {
-        super.onResume();
-        col.removeCallbacks(refresh);
-        col.postDelayed(refresh, 1000);
-    }
-
-    @Override protected void onPause() {
-        col.removeCallbacks(refresh);
-        super.onPause();
-    }
 
     private void build() {
         col.removeAllViews();
