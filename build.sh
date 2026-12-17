@@ -32,8 +32,9 @@ $BT/aapt2 link -o build/r.apk -I "$JAR" --manifest AndroidManifest.xml --custom-
   --min-sdk-version 26 --target-sdk-version 34 $VERSION
 javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-lambda-stubs.jar" -classpath "$LIBS" \
   -d build/classes $(find src build/me -name '*.java')
-# Fail the build if the JS scanner Activity is not compiled into the APK.
-$BT/d8 --lib "$JAR" --min-api 26 --output build $(find build/classes -name '*.class') $(ls libs/*.jar)
+# Compile DEX in release mode: strip debug-only metadata while keeping the full
+# class set until a reflection-safe R8 shrink pass has been validated separately.
+$BT/d8 --release --lib "$JAR" --min-api 26 --output build $(find build/classes -name '*.class') $(ls libs/*.jar)
 # Jelly Lokal uses Media3/Jellyfin only; no torrent JNI libraries are packaged.
 
 pack() { # $1 = tv | android, $2 = manifest, $3 = output name
@@ -49,7 +50,12 @@ pack() { # $1 = tv | android, $2 = manifest, $3 = output name
   # Verify the Jellyfin launcher and the transplanted StreamHub player are registered.
   "$BT/aapt" dump xmltree "$3" AndroidManifest.xml | grep -q 'me.champdev.weblock.JellyfinActivity' || { echo "ERROR: JellyfinActivity missing from APK manifest: $3"; exit 1; }
   "$BT/aapt" dump xmltree "$3" AndroidManifest.xml | grep -q 'me.champdev.weblock.PlayerActivity' || { echo "ERROR: PlayerActivity missing from APK manifest: $3"; exit 1; }
-  if "$BT/aapt" dump xmltree "$3" AndroidManifest.xml | grep -q 'me.champdev.weblock.SiteScanActivity'; then echo "ERROR: StreamHub site scanner must not be registered in Jelly Lokal"; exit 1; fi
+  "$BT/aapt" dump xmltree "$3" AndroidManifest.xml | grep -q 'me.champdev.weblock.DownloadsActivity' || { echo "ERROR: DownloadsActivity missing from APK manifest: $3"; exit 1; }
+  for forbidden in SiteScanActivity WebActivity IptvActivity AuthActivity TitleActivity NuvioResolverActivity; do
+    if "$BT/aapt" dump xmltree "$3" AndroidManifest.xml | grep -q "me.champdev.weblock.$forbidden"; then
+      echo "ERROR: StreamHub-only component $forbidden must not be registered in Jelly Lokal"; exit 1
+    fi
+  done
   echo "built $(pwd)/$3"
 }
 # The phone build has no TV launcher entry and no TV banner
