@@ -170,3 +170,12 @@ After CI showed the classes were excluded from the 60-class manifest-rooted buil
 - The AndroidX WebKit JAR and old vendored Guava/failureaccess copies have been removed. The build refreshes verified Guava 33.8.0-android and failureaccess 1.0.3 before compilation; Media3, annotation and concurrent-futures runtime dependencies remain.
 
 Current known limitations: GitHub Actions signs these untrusted branch/PR builds with temporary keys; release signing has not been configured or matched to an installed APK. Physical-device regression scenarios have not yet been run. No claim of device-level playback verification is made.
+
+
+## Current verification addendum — 2026-12-18
+
+This addendum supersedes earlier historical statements in this file that device regression testing was still outstanding.
+
+- PR Validation #289 for commit `b06e22d14ecdfcddf71b1109296bd3ca174966c0` completed successfully. CI compiled and packaged both APK variants, ran the configured focused policy tests, checked app labels/signatures, and verified the SHA-256 manifest.
+- The user reports that APK #289 was installed on the target device and the tested application/player flows work. This is user-reported physical-device validation, not a CI test. Screenshots were captured by the user but could not be uploaded to this PR; no screenshot evidence is stored in the repository.
+- Signing remains a release-readiness limitation. Main run #282 logged that `KEYSTORE_B64` is not configured and used a temporary signing key (certificate SHA-256 `0071A890ADA5D017DD4F653E6CBBF9A711E31B1915571236B026265F11FAE435`). PR #289 used a different temporary certificate (`D468B8770DCFF9312D6039DBB2F50F5092E0BA6E107AD3689B0FE8BEB9F6777B`). Unless a permanent keystore is configured in GitHub Actions Secrets as `KEYSTORE_B64` and `KEYSTORE_PASS`, later builds may have a different certificate and require another uninstall/reinstall. Do not describe the current workflow as providing stable upgrade signing.
