@@ -229,7 +229,7 @@ public class PlayerActivity extends Activity {
         int from = Math.max(0, at - 20);
         List<Iptv.Channel> list = sibs.subList(from, sibs.size());   // this category, then the country's other ones; the strip adds cards as it is scrolled
         Iptv.Channel me = sibs.get(at);
-        shelf(App.t(R.string.player_channels) + "  \u00B7  " + Home.groupName(me.cats[0]) + (me.country.isEmpty() ? "" : "  \u00B7  " + me.country), list.size(), 0,
+        shelf(App.t(R.string.player_channels) + "  \u00B7  " + Iptv.groupName(me.cats[0]) + (me.country.isEmpty() ? "" : "  \u00B7  " + me.country), list.size(), 0,
             i -> new String[]{list.get(i).name, list.get(i).logo}, i -> { if (list.get(i) != me) playChannel(list.get(i)); }, at - from);
     }
 
@@ -465,7 +465,7 @@ public class PlayerActivity extends Activity {
                 LinearLayout card = new LinearLayout(this);
                 card.setOrientation(LinearLayout.VERTICAL);
                 FrameLayout art = new FrameLayout(this);
-                art.setBackground(Home.rounded(0xFF282431, dp(10)));
+                art.setBackground(PlayerUi.rounded(0xFF282431, dp(10)));
                 art.setClipToOutline(true);
                 ImageView img = new ImageView(this);
                 img.setScaleType(kind == 0 ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
@@ -475,20 +475,20 @@ public class PlayerActivity extends Activity {
                 card.addView(art, new LinearLayout.LayoutParams(w, h));
                 TextView name = new TextView(this);
                 name.setText(it[0]);
-                name.setTextColor(i == current ? Home.ACCENT : Color.WHITE);
+                name.setTextColor(i == current ? PlayerUi.ACCENT : Color.WHITE);
                 name.setTextSize(12);
                 name.setSingleLine();
                 name.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 name.setPadding(dp(2), dp(5), dp(2), 0);
                 name.setShadowLayer(dp(3), 0, dp(1), 0xCC000000);   // readable over a bright picture
                 card.addView(name, new LinearLayout.LayoutParams(w, -2));
-                GradientDrawable ring = Home.rounded(0, dp(10));
-                ring.setStroke(dp(i == current ? 2 : 3), i == current ? Home.ACCENT : Color.WHITE);
+                GradientDrawable ring = PlayerUi.rounded(0, dp(10));
+                ring.setStroke(dp(i == current ? 2 : 3), i == current ? PlayerUi.ACCENT : Color.WHITE);
                 if (i == current) art.setForeground(ring);
                 card.setFocusable(true);
                 card.setFocusableInTouchMode(App.tv);
                 card.setDefaultFocusHighlightEnabled(false);
-                GradientDrawable white = Home.rounded(0, dp(10));
+                GradientDrawable white = PlayerUi.rounded(0, dp(10));
                 white.setStroke(dp(3), Color.WHITE);
                 card.setOnFocusChangeListener((v, has) -> {
                     art.setForeground(has ? white : at == current ? ring : null);
@@ -512,7 +512,7 @@ public class PlayerActivity extends Activity {
         if (start[0] != null) { View f = start[0]; f.post(() -> { hs.scrollTo(Math.max(0, f.getLeft() - hs.getWidth() / 2 + w / 2), 0); f.requestFocus(); }); }
     }
 
-    int dp(float v) { return Home.dp(this, v); }
+    int dp(float v) { return PlayerUi.dp(this, v); }
 
     /** A round, semi-transparent icon button (back, play, +/-10). */
     boolean isDescendantOf(View child, View ancestor) {
@@ -638,7 +638,7 @@ public class PlayerActivity extends Activity {
         root.addView(subtitle, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         placeSubtitle();
 
-        spinner = new Home.Spinner(this);
+        spinner = new PlayerUi.Spinner(this);
         root.addView(spinner, new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER));
 
         notice = new TextView(this);
@@ -665,9 +665,9 @@ public class PlayerActivity extends Activity {
         gesture.addView(gestureIcon, new LinearLayout.LayoutParams(dp(28), dp(28)));
         // A vertical bar that fills from the bottom, like the finger's up and down
         FrameLayout track = new FrameLayout(this);
-        track.setBackground(Home.rounded(0x40FFFFFF, dp(4)));
+        track.setBackground(PlayerUi.rounded(0x40FFFFFF, dp(4)));
         gestureFill = new View(this);
-        gestureFill.setBackground(Home.rounded(Home.ACCENT, dp(4)));
+        gestureFill.setBackground(PlayerUi.rounded(PlayerUi.ACCENT, dp(4)));
         track.addView(gestureFill, new FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM));
         LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dp(8), dp(GESTURE_BAR_DP));
         gp.topMargin = dp(10);
@@ -723,7 +723,7 @@ public class PlayerActivity extends Activity {
         titles.addView(epLine);
         top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
         if (!App.tv) {   // a TV has More, Home
-            ImageView house = circle(R.drawable.ic_p_home, 40, () -> Home.goHome(this));
+            ImageView house = circle(R.drawable.ic_p_home, 40, () -> PlayerUi.goHome(this));
             top.addView(house);
         }
         overlay.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
@@ -750,8 +750,8 @@ public class PlayerActivity extends Activity {
         seek = new SeekBar(this);
         seek.setFocusable(false);
         seek.setPadding(dp(14), dp(14), dp(14), dp(14));   // a finger-sized strip to grab
-        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
-        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
+        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(PlayerUi.ACCENT));
+        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(PlayerUi.ACCENT));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
                 if (user) pending = p;
@@ -2017,7 +2017,7 @@ public class PlayerActivity extends Activity {
                     copyUrl.setTextSize(14);
                     copyUrl.setGravity(Gravity.CENTER);
                     copyUrl.setPadding(18, 18, 18, 18);
-                    copyUrl.setBackground(Home.rounded(0xFF18553B, 18));
+                    copyUrl.setBackground(PlayerUi.rounded(0xFF18553B, 18));
                     LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(-1, -2);
                     copyLp.topMargin = 18;
                     errorBox.addView(copyUrl, copyLp);
@@ -2350,7 +2350,7 @@ public class PlayerActivity extends Activity {
         }
         if (live) {   // a red dot before the word
             android.text.SpannableString on = new android.text.SpannableString("\u25CF  " + App.t(R.string.player_live));
-            on.setSpan(new android.text.style.ForegroundColorSpan(Home.ACCENT), 0, 1, 0);
+            on.setSpan(new android.text.style.ForegroundColorSpan(PlayerUi.ACCENT), 0, 1, 0);
             time.setText(on);
         } else time.setText(clock(scrubbing ? seekTargetMs : pos));
         timeTotal.setText(live ? "" : clock(dur));
@@ -2363,7 +2363,7 @@ public class PlayerActivity extends Activity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        if (Home.holdBack(this, e)) return true;
+        if (PlayerUi.holdBack(this, e)) return true;
         if (player == null) return super.dispatchKeyEvent(e);
         if (panel != null) {   // the Episodes list: normal focus keys, Back closes it
             if (shelfOpen && e.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) {   // Up from the strip at the bottom closes it, the remote goes back to its button
@@ -2459,9 +2459,9 @@ public class PlayerActivity extends Activity {
         normal.setStroke(dp(1), 0x88FFFFFF);
 
         GradientDrawable active = new GradientDrawable();
-        active.setColor(Home.ACCENT);
+        active.setColor(PlayerUi.ACCENT);
         active.setCornerRadius(dp(8));
-        active.setStroke(dp(1), Home.ACCENT);
+        active.setStroke(dp(1), PlayerUi.ACCENT);
 
         GradientDrawable focused = new GradientDrawable();
         focused.setColor(0xAAFFFFFF);
@@ -2469,7 +2469,7 @@ public class PlayerActivity extends Activity {
         focused.setStroke(dp(2), Color.WHITE);
 
         GradientDrawable activeFocused = new GradientDrawable();
-        activeFocused.setColor(Home.ACCENT);
+        activeFocused.setColor(PlayerUi.ACCENT);
         activeFocused.setCornerRadius(dp(8));
         activeFocused.setStroke(dp(2), Color.WHITE);
 
@@ -2933,14 +2933,14 @@ public class PlayerActivity extends Activity {
             if (icons != null && icons[i] != 0) {
                 ImageView lead = new ImageView(this);
                 lead.setImageResource(icons[i]);
-                lead.setColorFilter(on ? Home.ACCENT : 0xFF9690A3);
+                lead.setColorFilter(on ? PlayerUi.ACCENT : 0xFF9690A3);
                 LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(22), dp(22));
                 ll.rightMargin = dp(14);
                 row.addView(lead, ll);
             }
             TextView name = new TextView(this);
             name.setText(split ? m.group(1) : text);
-            name.setTextColor(on ? Home.ACCENT : Color.WHITE);
+            name.setTextColor(on ? PlayerUi.ACCENT : Color.WHITE);
             name.setTextSize(15);
             name.setMaxLines(2);
             name.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -2956,16 +2956,16 @@ public class PlayerActivity extends Activity {
             if (on) {
                 ImageView tick = new ImageView(this);
                 tick.setImageResource(R.drawable.ic_p_check);
-                tick.setColorFilter(Home.ACCENT);
+                tick.setColorFilter(PlayerUi.ACCENT);
                 LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(dp(20), dp(20));
                 tl.leftMargin = dp(10);
                 row.addView(tick, tl);
             }
             android.graphics.drawable.StateListDrawable st = new android.graphics.drawable.StateListDrawable();
-            GradientDrawable focused = Home.rounded(0x29FFFFFF, dp(10));
+            GradientDrawable focused = PlayerUi.rounded(0x29FFFFFF, dp(10));
             focused.setStroke(dp(2), Color.WHITE);
             st.addState(new int[]{android.R.attr.state_focused}, focused);
-            st.addState(new int[]{android.R.attr.state_pressed}, Home.rounded(0x1FFFFFFF, dp(10)));
+            st.addState(new int[]{android.R.attr.state_pressed}, PlayerUi.rounded(0x1FFFFFFF, dp(10)));
             row.setBackground(st);
             row.setFocusable(true);
             row.setDefaultFocusHighlightEnabled(false);
@@ -3027,7 +3027,7 @@ public class PlayerActivity extends Activity {
             icons.add(R.drawable.ic_p_restart);
         }
         labels.add(App.t(R.string.player_home));
-        acts.add(() -> Home.goHome(this));
+        acts.add(() -> PlayerUi.goHome(this));
         icons.add(R.drawable.ic_p_home);
         int[] ids = new int[icons.size()];
         for (int i = 0; i < ids.length; i++) ids[i] = icons.get(i);
@@ -3256,12 +3256,12 @@ public class PlayerActivity extends Activity {
     void loadStill(ImageView into, String url, int min) {
         String key = url + "@" + min;
         into.setTag(key);
-        android.graphics.Bitmap hit = Home.images.get(key);
+        android.graphics.Bitmap hit = PlayerUi.images.get(key);
         if (hit != null) { into.setImageBitmap(hit); return; }
-        Home.imagePool.execute(() -> {
-            android.graphics.Bitmap b = Home.fetch(url, min);
+        PlayerUi.imagePool.execute(() -> {
+            android.graphics.Bitmap b = PlayerUi.fetch(url, min);
             if (b == null) return;
-            Home.images.put(key, b);
+            PlayerUi.images.put(key, b);
             runOnUiThread(() -> { if (key.equals(into.getTag())) into.setImageBitmap(b); });
         });
     }

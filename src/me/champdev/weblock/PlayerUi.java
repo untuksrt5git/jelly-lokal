@@ -42,7 +42,7 @@ final class PlayerUi {
     }
 
     /** A turning arc, drawn frame by frame from the clock. The stock ProgressBar stands still where the system's animations are off (Mi TV), which looks like a hang. */
-    static final class Spinner extends View {
+    static class Spinner extends View {
         final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 
         Spinner(Context c) {
