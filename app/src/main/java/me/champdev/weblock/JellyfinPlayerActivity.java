@@ -32,7 +32,8 @@ import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
-import androidx.media3.ui.PlayerView;
+import androidx.media3.ui.SubtitleView;
+import androidx.media3.common.VideoSize;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.IOException;
@@ -48,7 +49,11 @@ import java.util.concurrent.Executors;
 /** Dedicated Jellyfin playback surface; no dependency on StreamHub's shared player. */
 public final class JellyfinPlayerActivity extends Activity {
     private ExoPlayer player;
-    private PlayerView view;
+    private android.view.SurfaceView surface;
+    private android.view.TextureView texture;
+    private SubtitleView subtitleView;
+    private boolean onTexture;
+    private float videoRatio;
     private FrameLayout rootView;
     private android.view.View recommendationPanel;
     private final float[] playbackSpeeds = new float[]{1.0f, 1.5f, 2.0f, 3.0f};
@@ -141,18 +146,21 @@ public final class JellyfinPlayerActivity extends Activity {
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                 .build(), true);
             player.setHandleAudioBecomingNoisy(true);
-            view = new PlayerView(this);
-            view.setUseController(false);
-            view.setControllerShowTimeoutMs(3500);
-            view.setControllerHideOnTouch(true);
-            // The player surface itself fills the display; FIT preserves the
-            // source aspect ratio and avoids stretching faces or subtitles.
-            view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            // Match StreamHub's rendering path: SurfaceView for the normal, low-overhead
+            // FIT mode; TextureView only when fullscreen crop needs clipping/transforms.
+            surface = new android.view.SurfaceView(this);
+            texture = new android.view.TextureView(this);
+            texture.setVisibility(android.view.View.GONE);
             FrameLayout root = new FrameLayout(this);
             rootView = root;
             lastOrientation = getResources().getConfiguration().orientation;
             root.setBackgroundColor(Color.BLACK);
-            root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+            root.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+            root.addView(texture, new FrameLayout.LayoutParams(-1, -1));
+            subtitleView = new SubtitleView(this);
+            subtitleView.setUserDefaultStyle();
+            subtitleView.setUserDefaultTextSize();
+            root.addView(subtitleView, new FrameLayout.LayoutParams(-1, -1));
             // StreamHub's slim edge timeline stays visible when the main HUD fades.
             miniSeekTrack = new FrameLayout(this);
             miniSeekTrack.setBackgroundColor(0x66FFFFFF);
@@ -310,12 +318,13 @@ public final class JellyfinPlayerActivity extends Activity {
             root.addView(showControlsButton, showLp);
             updatePlaybackSpeedButtons();
             setContentView(root);
-            view.setPlayer(player);
-            view.setClickable(true);
-            view.setOnClickListener(v -> showPlayerTabs());
+            player.setVideoSurfaceView(surface);
+            surface.setOnClickListener(v -> showPlayerTabs());
+            texture.setOnClickListener(v -> showPlayerTabs());
             // Match StreamHub: horizontal drag previews a target position, then commits on release.
             // Keep the top action chips and right-side speed rail clickable by excluding their zones.
-            view.setOnTouchListener((target, event) -> handleSeekGesture(target, event));
+            surface.setOnTouchListener((target, event) -> handleSeekGesture(target, event));
+            texture.setOnTouchListener((target, event) -> handleSeekGesture(target, event));
             MediaItem mediaItem = buildMediaItem(url);
             setTitle("Jelly Lokal · " + getIntent().getStringExtra("jellyfinTitle"));
             player.setMediaItem(mediaItem);
@@ -335,6 +344,13 @@ public final class JellyfinPlayerActivity extends Activity {
                 }
                 @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
                     if (started && !stopped) reportSession("Progress");
+                }
+                @Override public void onVideoSizeChanged(VideoSize size) {
+                    videoRatio = size.height == 0 ? 0f : size.width * size.pixelWidthHeightRatio / size.height;
+                    applyVideoFit();
+                }
+                @Override public void onCues(androidx.media3.common.text.CueGroup cues) {
+                    if (subtitleView != null) subtitleView.setCues(cues.cues);
                 }
                 @Override public void onTracksChanged(Tracks tracks) {
                     syncTrackIndexes();
@@ -643,17 +659,63 @@ public final class JellyfinPlayerActivity extends Activity {
         // are re-laid out, so the picture remains visually stable.
     }
 
+    // Same rendering policy as StreamHub: keep the cheap SurfaceView for FIT,
+    // switch to TextureView only for a cropped fullscreen frame.
+    private void applyVideoFit() {
+        if (rootView == null || surface == null || texture == null) return;
+        int w = rootView.getWidth(), h = rootView.getHeight();
+        if (w <= 0 || h <= 0 || videoRatio <= 0f) return;
+        if (!fullscreenLandscape) {
+            useTexture(false);
+            int vw = w, vh = Math.round(w / videoRatio);
+            if (vh > h) { vh = h; vw = Math.round(h * videoRatio); }
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(vw, vh, Gravity.CENTER);
+            surface.setLayoutParams(lp);
+            return;
+        }
+        useTexture(true);
+        int vw = Math.max(w, Math.round(h * videoRatio));
+        int vh = Math.max(h, Math.round(w / videoRatio));
+        android.graphics.Matrix matrix = new android.graphics.Matrix();
+        matrix.setScale(vw / (float) w, vh / (float) h, w / 2f, h / 2f);
+        texture.setTransform(matrix);
+    }
+
+    private void useTexture(boolean enabled) {
+        if (enabled == onTexture || player == null) return;
+        onTexture = enabled;
+        if (enabled) {
+            texture.setVisibility(android.view.View.VISIBLE);
+            player.setVideoTextureView(texture);
+            surface.setVisibility(android.view.View.GONE);
+        } else {
+            surface.setVisibility(android.view.View.VISIBLE);
+            player.setVideoSurfaceView(surface);
+            texture.setVisibility(android.view.View.GONE);
+        }
+    }
+
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK
+                && event.getAction() == android.view.KeyEvent.ACTION_UP
+                && fullscreenLandscape) {
+            toggleFullscreen();
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     private void toggleFullscreen() {
-        if (view == null) return;
+        if (surface == null) return;
         fullscreenLandscape = !fullscreenLandscape;
         if (fullscreenLandscape) {
             // Dedicated landscape fill mode, similar to a browser video player's
             // expand control. ZOOM fills the display without stretching the image.
-            view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
+            applyVideoFit();
             if (fullscreenButton != null) fullscreenButton.setText("Exit");
             setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         } else {
-            view.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            applyVideoFit();
             if (fullscreenButton != null) fullscreenButton.setText("Full");
             setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
         }
@@ -1298,7 +1360,7 @@ public final class JellyfinPlayerActivity extends Activity {
         main.removeCallbacks(autoHidePlayerTabs);
         if (started || startPending) reportSession("Stopped");
         else reports.shutdown();
-        if (view != null) view.setPlayer(null);
+        if (player != null) player.clearVideoSurface();
         if (player != null) { player.release(); player = null; }
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         super.onDestroy();
