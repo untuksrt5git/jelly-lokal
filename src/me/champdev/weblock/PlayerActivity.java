@@ -2239,12 +2239,11 @@ public class PlayerActivity extends Activity {
             seek.setProgress((int) (scrubbing ? seekTargetMs : pos));
             seek.setSecondaryProgress((int) player.getBufferedPosition());
         }
-        if (scrubbing) time.setText(clock(seekTargetMs));
         if (live) {   // a red dot before the word
             android.text.SpannableString on = new android.text.SpannableString("\u25CF  " + App.t(R.string.player_live));
             on.setSpan(new android.text.style.ForegroundColorSpan(Home.ACCENT), 0, 1, 0);
             time.setText(on);
-        } else time.setText(clock(pos));
+        } else time.setText(clock(scrubbing ? seekTargetMs : pos));
         timeTotal.setText(live ? "" : clock(dur));
         if (playing && controls.getVisibility() == View.VISIBLE && !dragging && hasWindowFocus() && System.currentTimeMillis() > hideAt) hideControls();
     }
