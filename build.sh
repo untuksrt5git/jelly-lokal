@@ -39,7 +39,10 @@ pack() { # $1 = tv | android, $2 = manifest, $3 = output name
   mkdir -p build/flavor-$1 && echo $1 > build/flavor-$1/flavor
   $BT/aapt2 link -o build/$1.apk -I "$JAR" --manifest "$2" --custom-package me.champdev.weblock build/res.zip -A assets -A build/flavor-$1 \
     --min-sdk-version 26 --target-sdk-version 34 $VERSION
-  (cd build && zip -q $1.apk classes*.dex && zip -qr $1.apk lib)
+  (cd build && zip -q "$1.apk" classes*.dex
+    # Native libraries are optional: Jelly Lokal no longer ships libtorrent JNI.
+    if [ -d lib ]; then zip -qr "$1.apk" lib; fi
+  )
   $BT/zipalign -f -p 4 build/$1.apk build/$1-aligned.apk
   $BT/apksigner sign --ks release.jks --ks-pass file:release.pass --v4-signing-enabled false --out "$3" build/$1-aligned.apk
   # Verify both manifest registration and the actual DEX class in every output APK.
