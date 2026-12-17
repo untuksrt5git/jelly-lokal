@@ -106,7 +106,9 @@ jobs:
           KEYSTORE_SHA256=$(sha256sum release.jks | awk '{print $1}')
           KEYSTORE_MAGIC=$(od -An -N4 -tx1 release.jks | tr -d '[:space:]')
           echo "Decoded keystore: bytes=$KEYSTORE_BYTES sha256=$KEYSTORE_SHA256 header=$KEYSTORE_MAGIC."
-          printf '%s' "$KEYSTORE_PASS_CLEAN" > release.pass
+          # apksigner reads store password first and key password second from this file.
+          # The PKCS12 store/key password is identical, so write it twice on separate lines.
+          printf '%s\n%s\n' "$KEYSTORE_PASS_CLEAN" "$KEYSTORE_PASS_CLEAN" > release.pass
 
           # Detect the actual Java KeyStore format instead of relying on its extension.
           KEYSTORE_TYPE=""
