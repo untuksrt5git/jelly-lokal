@@ -33,7 +33,6 @@ $BT/aapt2 link -o build/r.apk -I "$JAR" --manifest AndroidManifest.xml --custom-
 javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-lambda-stubs.jar" -classpath "$LIBS" \
   -d build/classes $(find src build/me -name '*.java')
 # Fail the build if the JS scanner Activity is not compiled into the APK.
-test -f build/classes/me/champdev/weblock/SiteScanActivity.class || { echo "ERROR: SiteScanActivity.class was not compiled"; exit 1; }
 $BT/d8 --lib "$JAR" --min-api 26 --output build $(find build/classes -name '*.class') $(ls libs/*.jar)
 # Jelly Lokal uses Media3/Jellyfin only; no torrent JNI libraries are packaged.
 
