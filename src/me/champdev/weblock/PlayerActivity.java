@@ -3894,8 +3894,8 @@ public class PlayerActivity extends Activity {
                 connection.setRequestProperty("Content-Type", "application/json");
                 connection.setRequestProperty("Accept", "application/json");
                 connection.setRequestProperty("X-Emby-Token", authToken);
-                connection.setRequestProperty("X-Emby-Authorization", "MediaBrowser Client=\"StreamHub\", Device=\"Android\", DeviceId=\"StreamHub-Jellyfin-Android\", Version=\"1.0\", Token=\"" + authToken + "\"");
-                connection.setRequestProperty("Authorization", "MediaBrowser Client=\"StreamHub\", Device=\"Android\", DeviceId=\"StreamHub-Jellyfin-Android\", Version=\"1.0\", Token=\"" + authToken + "\"");
+                connection.setRequestProperty("X-Emby-Authorization", "MediaBrowser Client=\"Jelly Lokal\", Device=\"Android\", DeviceId=\"JellyLokal-Jellyfin-Android\", Version=\"1.0\", Token=\"" + authToken + "\"");
+                connection.setRequestProperty("Authorization", "MediaBrowser Client=\"Jelly Lokal\", Device=\"Android\", DeviceId=\"JellyLokal-Jellyfin-Android\", Version=\"1.0\", Token=\"" + authToken + "\"");
                 try (java.io.OutputStream output = connection.getOutputStream()) {
                     output.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 }
