@@ -36,15 +36,26 @@ These classes are not safe to delete based on filename or manifest registration 
 - `Downloads`, `DownloadsActivity`, `DownloadService`, and `DownloadHeaderPolicy` are retained because the download screen/service is still registered.
 - `PlayerStats`, `Subs`, `SubFetch`, `SubSync`, `SpeechMeter`, `Skips`, and other player helpers are referenced by the transplanted player implementation. Their call paths need method-level separation before removal.
 
-## Legacy code still present — not yet safe to delete
+## PlayerActivity legacy dependency map — phase 4
 
-`PlayerActivity` still contains shared compatibility methods and direct references to older browser, Nuvio/addon, IPTV/channel, subtitle-provider, cast, and metadata integrations. The fact that those screens are not registered does not make the references disappear: the current plain-SDK build compiles the entire `src/` tree and D8 packages every compiled class.
+The player is a shared implementation transplanted from the earlier StreamHub player. The following groups are distinct legacy branches; they are not Jellyfin server-reporting or core Media3 playback code.
 
-The next cleanup must separate the player into (1) Jellyfin playback/control code and (2) optional legacy source/browser adapters, then build from an explicit source list or apply a separately validated shrink pass. Do not remove `Warp.java`, `NuvioNetworkGuard.java`, `WebActivity.java`, `Catalog.java`, `Iptv.java`, `Cast.java`, `Subs.java` or related helpers until the remaining player call sites and runtime callbacks have been moved or removed.
+| Group | Current call sites / coupling | State |
+| --- | --- | --- |
+| IPTV / live-channel navigation | `channel()`, `sibs`, `channelStep()`, `channelsShelf()`, `playChannel()`, channel chips in `refreshChips()`, live reconnect and health-save callbacks. | Legacy-only. Still referenced directly from the player; isolate before removing `Iptv.java`. |
+| Online catalog / episodes | `Catalog.Title seriesInfo`, `moreShelf()`, `pageEpisode()`, `loadSkips()`, `loadSeries()`, `episodeStep()`, `playEpisode()`, `episodesPanel()`, `TitleActivity` handoff. | Legacy-only. Keep episode/skip UI behavior separate from Jellyfin playback before removing catalog classes. |
+| Browser / page integration | `WebActivity.active` is consulted for page title, server/quality selection, show metadata, stream changes, subtitle lookup and episode flow. Several callbacks return to the active page. | Legacy-only but widely coupled. Must replace page-derived state with Jellyfin intent/metadata before detaching `WebActivity.java`. |
+| Nuvio / addon fallback | Non-Jellyfin URL guard, Nuvio-specific unsupported-container WebView fallback, HTTP/DNS provider failover and next-provider intents in `onPlayerError()`; `NuvioResolverActivity` and `NuvioNetworkGuard`. | Legacy-only. The Jellyfin media path is separately validated by `JellyfinNetworkPolicy`; preserve that boundary while removing non-Jellyfin retries. |
+| WARP / generic transport | `routeThroughWarp()`, `PublicMediaDataSource` and legacy proxy restoration. | Legacy-only. Audit global proxy restoration and source factory selection before detaching. |
+| Casting | `chipCast`, `pickTv()`, `castTo()`, `castToConnected()`, `openRemote()`, `onActivityResult(REQ_CAST)`, and the PIP guard. | Optional legacy feature. Not part of Jellyfin playback/reporting; can be removed only as one complete UI + lifecycle group. |
+| Third-party scrobbling | Simkl, PunchPlay, Trakt and anime-list calls were previously made on Ready, play/pause, Ended and `onDestroy()`. | **Detached in phase 4.** Jellyfin `Playing / Progress / Stopped` remains owned by `JellyfinPlaybackReporter` and its call sites are unchanged. |
+| Subtitle / audio / resume | Media3 native Jellyfin tracks, `jellyfinAudioStreamIndex` / `jellyfinSubtitleStreamIndex`, side-loaded subtitle selection, local upload, `Subs`, `SubFetch`, `SubSync`, resume and seek callbacks. | Shared/core playback behavior. Retain unless a dedicated replacement has equivalent track/reporting tests. |
+
+Do not delete a legacy source file solely because its Activity is absent from the manifest. First remove its last active call sites and callback registrations, then measure the source closure and inspect reflection/class-name references.
 
 ## Current build behavior
 
-`build.sh` still compiles every Java file under `src/`. Phase 2 has removed only source files proven to be outside that dependency closure and isolated the application bootstrap; it has not yet reduced the compile root to only the manifest components.
+`build.sh` starts `javac` from the five manifest components (`App`, `JellyfinActivity`, `PlayerActivity`, `DownloadsActivity`, and `DownloadService`) with `-sourcepath src:build`. `javac` follows compile-time references automatically. This narrows the declared roots, but it does not itself guarantee source pruning.
 
 ## Player UI helper extraction — phase 3
 
@@ -69,6 +80,6 @@ The Playing / Progress / Stopped session-report lifecycle has been moved from Pl
 
 The Android build now invokes javac from the five components registered in AndroidManifest.xml: App, JellyfinActivity, PlayerActivity, DownloadsActivity and DownloadService. The source path is src:build, so javac follows compile-time dependencies automatically. This avoids a manually maintained list of helper files and makes new compile-time dependencies visible to the compiler.
 
-**Measured result (Build #196):** javac compiled 204 class files. The build's source-closure report showed that every top-level Java class under src/me/champdev/weblock was still pulled into the compile graph. Therefore this change has not yet reduced the number of source classes passed to D8. The remaining compile closure is widened by direct legacy references inside PlayerActivity and by transitive links through Catalog, Home, WebActivity and related classes. It is a safer build entry strategy, not yet a source shrink.
+**Measured baseline (Build #196):** javac compiled 204 class files and every top-level Java class under `src/me/champdev/weblock` remained in the compile graph. Build #198 passed with the same code closure before phase 4. The removal of the third-party scrobbling branch must be measured again by CI; no reduction is claimed until the compiler report confirms it.
 
 Runtime-only or reflection-only dependencies still require explicit audit. Before deleting more source files, detach the legacy branches from PlayerActivity and inspect any class-name strings/callbacks that could load optional code dynamically. Keep the current source closure intact until that method-level split has its own passing build and playback regression test.

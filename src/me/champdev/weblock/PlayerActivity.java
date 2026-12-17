@@ -1794,20 +1794,17 @@ public class PlayerActivity extends Activity {
                 if (s == Player.STATE_READY && getIntent().hasExtra("jellyfinItemId") && !jellyfinSessionStarted()) reportJellyfin("Playing");
                 spinner.setVisibility(s == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
                 if (s == Player.STATE_READY && getIntent().hasExtra("mime")) Iptv.played(channel());
-                if (s == Player.STATE_READY && !scrobbled && player.getPlayWhenReady()) { scrobbled = true; scrobble("start"); }
                 if (s == Player.STATE_READY && !subsTried) { subsTried = true; autoSubs(); loadSkips(); }
                 if (s == Player.STATE_ENDED) {
                     resume.remove(base);
-                    scrobble("stop");
                     int[] n = episodeStep(1);
                     if (n != null && !inPip) playEpisode(n[0], n[1]); else if (!inPip) finish();   // a series goes on with the next episode
                 }
                 update();
             }
 
-            // Play and pause by the user (not buffering) go to Simkl; leaving the player sends the stop
+            // Jellyfin play/pause progress is reported by JellyfinPlaybackReporter below.
             @Override public void onPlayWhenReadyChanged(boolean play, int reason) {
-                if (scrobbled && !isFinishing()) scrobble(play ? "start" : "pause");
                 if (getIntent().hasExtra("jellyfinItemId") && jellyfinSessionStarted() && !isFinishing())
                     reportJellyfin("Progress");
             }
@@ -3900,31 +3897,6 @@ public class PlayerActivity extends Activity {
         jellyfinReporter.report(event, player, jellyfinAudioStreamIndex, jellyfinSubtitleStreamIndex);
     }
 
-    // ---- Simkl, PunchPlay, Trakt, AniList, MyAnimeList ----
-
-    boolean scrobbled, stopped;   // a start went out for this video; the stop went out
-    final String session = java.util.UUID.randomUUID().toString();   // PunchPlay's playback_session_id for this video
-
-    /** Tells Simkl, PunchPlay and Trakt where the video is (and the anime lists when an episode is done), for a movie or an episode from the catalog (live streams and unknown episodes are left out). */
-    void scrobble(String action) {
-        if (player == null || player.isCurrentMediaItemLive() || stopped || !scrobbled) return;
-        long dur = player.getDuration();
-        if (dur == C.TIME_UNSET || dur <= 0) return;
-        boolean series = getIntent().getBooleanExtra("series", false);
-        int[] episode = series ? pageEpisode() : null;
-        if (series && episode == null) return;
-        if (action.equals("stop")) stopped = true;
-        Simkl.scrobble(action, getIntent().getStringExtra("imdb"), episode,
-            player.getPlaybackState() == Player.STATE_ENDED ? 100 : player.getCurrentPosition() * 100.0 / dur);
-        PunchPlay.scrobble(action, getIntent().getStringExtra("imdb"), title.getText().toString(), episode,
-            player.getPlaybackState() == Player.STATE_ENDED ? dur : player.getCurrentPosition(), dur, session);
-        double percent = player.getPlaybackState() == Player.STATE_ENDED ? 100 : player.getCurrentPosition() * 100.0 / dur;
-        Trakt.scrobble(action, getIntent().getStringExtra("imdb"), episode, percent);
-        if (action.equals("stop") && percent >= 80 && episode != null) {   // an anime episode counts on the anime lists too
-            WebActivity page = WebActivity.active;
-            AnimeSync.watched(seriesInfo != null ? seriesInfo : page != null ? page.show : null, episode[0], episode[1]);
-        }
-    }
 
     // ---- Cast (phone): send this video to a compatible receiver on the same Wi-Fi, then be its remote ----
 
@@ -4086,7 +4058,6 @@ public class PlayerActivity extends Activity {
     @Override protected void onDestroy() {
         try { unregisterReceiver(pipToggle); } catch (IllegalArgumentException ignored) { }
         if (current == this) current = null;
-        scrobble("stop");
         if (getIntent().hasExtra("jellyfinItemId")) {
             reportJellyfin("Stopped");
             // Let queued Playing/Progress/Stopped reports finish, then release the worker.
