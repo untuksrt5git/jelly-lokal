@@ -603,7 +603,36 @@ public class PlayerActivity extends Activity {
     }
 
     void buildUi() {
-        FrameLayout root = new FrameLayout(this);
+        FrameLayout root = new FrameLayout(this) {
+            @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
+                int action = ev.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    gestureDownPrepared = true;
+                    gestureIntercepting = false;
+                    swipe(this, ev); // record the start anywhere, including over controls
+                    return false;   // taps still reach the original button/slider
+                }
+                if (gestureIntercepting) return true;
+                if (action == MotionEvent.ACTION_MOVE && gestureDownPrepared) {
+                    float dx = ev.getX() - downX;
+                    float dy = ev.getY() - downY;
+                    float slop = dp(14);
+                    boolean horizontalSeek = !App.tv && player != null
+                        && !player.isCurrentMediaItemLive()
+                        && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy);
+                    boolean verticalControl = swipeOn()
+                        && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)
+                        && ev.getX() >= dp(28) && ev.getX() <= getWidth() - dp(28);
+                    if (horizontalSeek || verticalControl) {
+                        gestureIntercepting = true;
+                        return true; // cancel the child click/drag and give the whole swipe to the player
+                    }
+                }
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+                    gestureDownPrepared = false;
+                return false;
+            }
+        };
         playerRoot = root;
         root.setBackgroundColor(Color.BLACK);
         root.setDefaultFocusHighlightEnabled(false);   // a remote key would grey out the whole picture
@@ -613,10 +642,9 @@ public class PlayerActivity extends Activity {
         texture.setVisibility(View.GONE);
         root.addView(texture, new FrameLayout.LayoutParams(-1, -1));
 
-        // Dedicated transparent gesture surface: it sits above the video but
-        // below every player control. Controls receive their own taps; every
-        // otherwise-empty part of the picture delivers a complete DOWN/MOVE/UP
-        // sequence directly to the StreamHub-style gesture handler.
+        // Dedicated transparent surface handles taps on the uncovered picture.
+        // The parent intercepts only after a real swipe is recognized, so a drag
+        // can start over any button while an ordinary tap still clicks that button.
         FrameLayout gestureLayer = new FrameLayout(this);
         gestureLayer.setBackgroundColor(Color.TRANSPARENT);
         gestureLayer.setClickable(true);
@@ -1039,7 +1067,22 @@ public class PlayerActivity extends Activity {
             return in;
         });
         gestureLayer.setOnTouchListener((v, ev) -> {
-            swipe(v, ev);
+            if (gestureDownPrepared && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                gestureDownPrepared = false; // the parent already recorded this DOWN
+                return true;
+            }
+            swipe(playerRoot, ev);
+            return true;
+        });
+        root.setOnTouchListener((v, ev) -> {
+            // The parent takes over only after the movement threshold; the DOWN
+            // was already recorded in onInterceptTouchEvent.
+            if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) swipe(v, ev);
+            if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                if (gestureIntercepting) swipe(v, ev);
+                gestureIntercepting = false;
+                gestureDownPrepared = false;
+            }
             return true;
         });
         setContentView(root);
@@ -1152,10 +1195,7 @@ public class PlayerActivity extends Activity {
             // Hold: the right half plays at 2x, the left half goes back at 2x, until you let go
             @Override public void onLongPress(MotionEvent e) {
                 if (swipeKind != 0 || player == null || player.isCurrentMediaItemLive()) return;
-                MotionEvent c = MotionEvent.obtain(e);   // not a tap any more: the controls stay as they are
-                c.setAction(MotionEvent.ACTION_CANCEL);
-                v.onTouchEvent(c);
-                c.recycle();
+                // Parent interception already sent ACTION_CANCEL to the original child.
                 holdStart(e.getX() > v.getWidth() / 2f);
             }
 
@@ -1203,9 +1243,7 @@ public class PlayerActivity extends Activity {
                 if (swipeKind == 0) {
                     float slop = dp(14);
                     if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
-                        if (!App.tv && player != null && !player.isCurrentMediaItemLive()
-                            && downX > v.getWidth() * 0.12f && downX < v.getWidth() * 0.88f
-                            && downY > v.getHeight() * 0.12f && downY < v.getHeight() * 0.88f) {
+                        if (!App.tv && player != null && !player.isCurrentMediaItemLive()) {
                             long duration = player.getDuration();
                             if (duration > 0 && duration != C.TIME_UNSET) {
                                 centerScrubbing = true;
@@ -1216,10 +1254,7 @@ public class PlayerActivity extends Activity {
                                 scrubHud.setVisibility(View.VISIBLE);
                                 scrubLabel.setText("±00:00   " + clock(centerScrubStart) + " / " + clock(duration));
                                 scrubLabel.bringToFront();
-                                MotionEvent c = MotionEvent.obtain(ev);
-                                c.setAction(MotionEvent.ACTION_CANCEL);
-                                v.onTouchEvent(c);
-                                c.recycle();
+                                // The root has already canceled the original child target.
                                 return true;
                             }
                         }
@@ -1229,10 +1264,7 @@ public class PlayerActivity extends Activity {
                     if (!swipeOn() || downX < dp(28) || downX > v.getWidth() - dp(28)) { swipeKind = -1; return true; }   // off in Settings, or the screen's edge (the system's back swipe)
                     swipeKind = downX < v.getWidth() / 2f ? 1 : 2;
                     startLevel = swipeKind == 1 ? brightnessNow() : volumeNow();
-                    MotionEvent c = MotionEvent.obtain(ev);   // the view saw a press: end it so it does not count as a tap
-                    c.setAction(MotionEvent.ACTION_CANCEL);
-                    v.onTouchEvent(c);
-                    c.recycle();
+                    // The root has already canceled the original child target.
                 }
                 float level = Math.max(swipeKind == 1 ? 0.02f : 0f, Math.min(1f, startLevel - dy / (v.getHeight() * 0.7f)));
                 if (swipeKind == 1) {
