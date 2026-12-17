@@ -44,3 +44,16 @@ Build #302 successfully validated the permanent PKCS12 keystore, signed the Andr
 `d9762fbe7f54033e1950faa4b200764ad7b1d6853cb37f4c8f3785c722e22f5a`
 
 Keep the corresponding release keystore and password backed up securely. Never commit them or paste them into issues, pull requests or chat.
+
+
+## Download queue and DNS hardening follow-up
+
+The `security/download-queue-encryption-dns` follow-up branch adds:
+
+- AES-GCM encryption for saved download URLs and request headers, using a dedicated Android Keystore key separate from the Jellyfin account-token key.
+- Associated data binding each encrypted value to its download item ID and field name (`url` or `headers`), preventing ciphertext from being copied between queue entries or fields.
+- One-time legacy migration that writes an encrypted replacement of the queue to the same SharedPreferences key and uses synchronous commit before considering the plaintext version replaced. If parsing, decryption, key access or commit fails, the old preference value is not overwritten.
+- Redaction of old persisted exception text during migration and no URL/exception payloads in download-plan or download-run log messages.
+- A pinned DNS transport for downloads: the app resolves and validates every hostname (including each redirect destination), then supplies only that exact vetted address list to OkHttp's custom DNS resolver for the socket connection. The original HTTPS hostname remains in the request URL, so TLS SNI and certificate hostname verification are retained. Redirects remain manual and HTTPS-only.
+
+This follow-up is validated separately from Build #305. Its PR-validation artifact, if produced, uses temporary CI signing and must not be installed as an update. The production release signing key remains unchanged.
