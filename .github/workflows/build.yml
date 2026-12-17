@@ -72,42 +72,62 @@ jobs:
           java -cp build/jellyfin-header-test me.champdev.weblock.JellyfinHeaderPolicyTest
 
       # Jelly Lokal is Jellyfin-only: WARP is not initialized or packaged.
-      # A permanent signing key is optional for this project's clean-install
-      # workflow. Never expose signing secrets to PR code.
-      - name: Optional release signing key (trusted events only)
+      # Signing secrets are exposed only to trusted pushes/dispatches on main.
+      - name: Load and verify permanent release signing key
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
         run: |
-          set -eu
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ]; then
-            echo "::error::Both KEYSTORE_B64 and KEYSTORE_PASS are required for trusted main builds."
+          set -euo pipefail
+          KEYSTORE_B64_CLEAN=$(printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]')
+          KEYSTORE_PASS_CLEAN=$(printf '%s' "$KEYSTORE_PASS" | tr -d '\r\n')
+          if [ -z "$KEYSTORE_B64_CLEAN" ] || [ -z "$KEYSTORE_PASS_CLEAN" ]; then
+            echo "::error::KEYSTORE_B64 and KEYSTORE_PASS must both be non-empty after whitespace cleanup."
             exit 1
           fi
+
           umask 077
-          if ! printf '%s' "$KEYSTORE_B64" | base64 --decode > release.jks; then
-            echo "::error::KEYSTORE_B64 is not valid Base64. Re-encode the original .jks/.p12 file as one Base64 line."
+          if ! printf '%s' "$KEYSTORE_B64_CLEAN" | base64 --decode > release.jks; then
+            echo "::error::KEYSTORE_B64 is not valid Base64. Re-encode the original keystore file."
             exit 1
           fi
           if [ ! -s release.jks ]; then
             echo "::error::Decoded keystore is empty. Check KEYSTORE_B64."
             exit 1
           fi
-          printf '%s' "$KEYSTORE_PASS" > release.pass
-          if ! keytool -list -keystore release.jks -storepass "$KEYSTORE_PASS" > /tmp/keystore-list.txt 2>/dev/null; then
-            echo "::error::Keystore could not be opened. Check KEYSTORE_PASS and ensure KEYSTORE_B64 contains the original keystore file."
+          # Confirm the decoded bytes round-trip exactly, without printing secret material.
+          DECODED_B64=$(base64 -w 0 release.jks)
+          if [ "$DECODED_B64" != "$KEYSTORE_B64_CLEAN" ]; then
+            echo "::error::Decoded keystore did not round-trip to the supplied Base64 value."
             exit 1
           fi
-          if ! grep -q 'weblock' /tmp/keystore-list.txt; then
-            echo "::error::Keystore opened, but alias weblock was not found. Check the alias used when creating the keystore."
+          KEYSTORE_BYTES=$(wc -c < release.jks | tr -d '[:space:]')
+          echo "Decoded keystore size: $KEYSTORE_BYTES bytes."
+          printf '%s' "$KEYSTORE_PASS_CLEAN" > release.pass
+
+          # JDK 17 defaults to PKCS12, but an existing key may be JKS.
+          # Detect the real format instead of relying on the filename extension.
+          KEYSTORE_TYPE=""
+          if keytool -list -storetype PKCS12 -keystore release.jks -storepass "$KEYSTORE_PASS_CLEAN" > /tmp/keystore-list.txt 2>/dev/null; then
+            KEYSTORE_TYPE="PKCS12"
+          elif keytool -list -storetype JKS -keystore release.jks -storepass "$KEYSTORE_PASS_CLEAN" > /tmp/keystore-list.txt 2>/dev/null; then
+            KEYSTORE_TYPE="JKS"
+          else
+            echo "::error::Runner could not open the decoded keystore as PKCS12 or JKS. Check KEYSTORE_PASS, Base64 source file, and password character encoding."
+            exit 1
+          fi
+
+          if ! grep -qi 'weblock' /tmp/keystore-list.txt; then
+            echo "::error::Keystore opened as $KEYSTORE_TYPE, but alias weblock was not found."
             exit 1
           fi
           if ! grep -q 'PrivateKeyEntry' /tmp/keystore-list.txt; then
-            echo "::error::Alias weblock is not a PrivateKeyEntry. The keystore must contain the signing private key."
+            echo "::error::Alias weblock is not a PrivateKeyEntry."
             exit 1
           fi
-          echo "Stable release keystore loaded; alias weblock and private-key entry verified."
+          printf 'KEYSTORE_TYPE=%s\n' "$KEYSTORE_TYPE" >> "$GITHUB_ENV"
+          echo "Permanent release keystore verified: type=$KEYSTORE_TYPE, alias=weblock, private-key entry present."
       - name: Build
         run: ./build.sh
 
