@@ -1,9 +1,0 @@
-<resources>
-    <style name="JellyLokalTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#28B8FF</item>
-        <item name="android:navigationBarColor">#000000</item>
-        <item name="android:statusBarColor">#08111F</item>
-        <item name="android:windowLightStatusBar">false</item>
-    </style>
-</resources>
