@@ -67,9 +67,7 @@ final class JellyfinHttpDataSource implements DataSource {
                 if (!token.isEmpty()) connection.setRequestProperty("X-Emby-Token", token);
                 for (Map.Entry<String, String> h : spec.httpRequestHeaders.entrySet()) {
                     String key = h.getKey();
-                    if (!"host".equalsIgnoreCase(key) && !"cookie".equalsIgnoreCase(key)
-                            && !"authorization".equalsIgnoreCase(key)
-                            && !"x-emby-token".equalsIgnoreCase(key))
+                    if (JellyfinHeaderPolicy.allow(key, h.getValue()))
                         connection.setRequestProperty(key, h.getValue());
                 }
                 long position = spec.position;
