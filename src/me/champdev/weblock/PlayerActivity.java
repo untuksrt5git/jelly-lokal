@@ -1067,10 +1067,10 @@ public class PlayerActivity extends Activity {
             return in;
         });
         gestureLayer.setOnTouchListener((v, ev) -> {
-            if (gestureDownPrepared && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                gestureDownPrepared = false; // the parent already recorded this DOWN
-                return true;
-            }
+            if (gestureDownPrepared && ev.getActionMasked() == MotionEvent.ACTION_DOWN)
+                return true; // the parent already recorded this DOWN; keep the flag for MOVE interception
+            if (gestureIntercepting && ev.getActionMasked() == MotionEvent.ACTION_CANCEL)
+                return true; // parent is taking over; do not cancel the gesture detector's recorded DOWN
             swipe(playerRoot, ev);
             return true;
         });
