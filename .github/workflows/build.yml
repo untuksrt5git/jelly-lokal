@@ -82,17 +82,32 @@ jobs:
         run: |
           set -eu
           if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ]; then
-            echo "::error::Both KEYSTORE_B64 and KEYSTORE_PASS are required for trusted main builds. Refusing to generate a temporary release key."
+            echo "::error::Both KEYSTORE_B64 and KEYSTORE_PASS are required for trusted main builds."
             exit 1
           fi
           umask 077
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > release.jks
+          if ! printf '%s' "$KEYSTORE_B64" | base64 --decode > release.jks; then
+            echo "::error::KEYSTORE_B64 is not valid Base64. Re-encode the original .jks/.p12 file as one Base64 line."
+            exit 1
+          fi
+          if [ ! -s release.jks ]; then
+            echo "::error::Decoded keystore is empty. Check KEYSTORE_B64."
+            exit 1
+          fi
           printf '%s' "$KEYSTORE_PASS" > release.pass
-          test -s release.jks
-          test -s release.pass
-          keytool -list -keystore release.jks -storepass "$KEYSTORE_PASS" -alias weblock > /dev/null
-          echo "Stable release signing key loaded; alias weblock verified."
-
+          if ! keytool -list -keystore release.jks -storepass "$KEYSTORE_PASS" > /tmp/keystore-list.txt 2>/dev/null; then
+            echo "::error::Keystore could not be opened. Check KEYSTORE_PASS and ensure KEYSTORE_B64 contains the original keystore file."
+            exit 1
+          fi
+          if ! grep -q 'weblock' /tmp/keystore-list.txt; then
+            echo "::error::Keystore opened, but alias weblock was not found. Check the alias used when creating the keystore."
+            exit 1
+          fi
+          if ! grep -q 'PrivateKeyEntry' /tmp/keystore-list.txt; then
+            echo "::error::Alias weblock is not a PrivateKeyEntry. The keystore must contain the signing private key."
+            exit 1
+          fi
+          echo "Stable release keystore loaded; alias weblock and private-key entry verified."
       - name: Build
         run: ./build.sh
 
