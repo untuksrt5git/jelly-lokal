@@ -811,6 +811,27 @@ public final class JellyfinActivity extends Activity {
         horizontal.addView(strip); parent.addView(horizontal);
     }
 
+    void openItemDetail(String itemId, String title) {
+        final int generation = ++detailGeneration;
+        status.setText("Loading details…");
+        App.io.execute(() -> {
+            try {
+                JSONObject item = request("GET", "/Users/" + userId + "/Items/" + itemId, null, "Fields=Overview%2CGenres%2CProductionYear%2CRunTimeTicks%2CUserData");
+                runOnUiThread(() -> {
+                    if (generation != detailGeneration || isFinishing()) return;
+                    String overview = item.optString("Overview", "No description available.");
+                    String type = item.optString("Type");
+                    String year = item.optString("ProductionYear");
+                    String summary = (year.isEmpty() ? "" : year + " · ") + type + "\\n\\n" + android.text.Html.fromHtml(overview).toString();
+                    AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setMessage(summary)
+                        .setNegativeButton("Close", null)
+                        .setPositiveButton("Play", (d,w) -> { if ("Series".equals(type)) loadSeasons(itemId, title); else play(itemId, title); }).create();
+                    dialog.show();
+                });
+            } catch (Exception e) { runOnUiThread(() -> { if (generation == detailGeneration && !isFinishing()) status.setText("Detail error: " + e.getMessage()); }); }
+        });
+    }
+
     void addPoster(String itemId, String title, String year, Runnable action) {
         final int generation = posterGeneration;
         if (posterRow == null || posterRow.getChildCount() >= posterColumns) { posterRow = new LinearLayout(this); posterRow.setOrientation(LinearLayout.HORIZONTAL); LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2); rowLp.bottomMargin = dp(8); list.addView(posterRow, rowLp); }
