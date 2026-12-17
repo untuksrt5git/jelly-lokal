@@ -62,6 +62,12 @@ jobs:
           javac -d build/jellyfin-image-test src/me/champdev/weblock/JellyfinImagePolicy.java test/JellyfinImagePolicyTest.java
           java -cp build/jellyfin-image-test me.champdev.weblock.JellyfinImagePolicyTest
 
+      - name: Test Jellyfin playback header policy
+        run: |
+          mkdir -p build/jellyfin-header-test
+          javac -d build/jellyfin-header-test src/me/champdev/weblock/JellyfinHeaderPolicy.java test/JellyfinHeaderPolicyTest.java
+          java -cp build/jellyfin-header-test me.champdev.weblock.JellyfinHeaderPolicyTest
+
       # Jelly Lokal is Jellyfin-only: WARP is not initialized or packaged.
       # Pull-request builds are untrusted validation only. Never expose release
       # signing secrets to PR code or PR-controlled workflow changes.
