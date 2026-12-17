@@ -159,7 +159,7 @@ final class Downloads {
                     if (hasEncryptedUrl || hasEncryptedHeaders) {
                         if (!hasEncryptedUrl || !hasEncryptedHeaders)
                             throw new JSONException("Incomplete encrypted download queue entry");
-                        if (key == null) key = DownloadQueueKeyStore.getOrCreate();
+                        if (key == null) key = DownloadQueueKeyStore.getExisting();
                         it.encryptedUrl = o.getString("urlEnc");
                         it.encryptedHeaders = o.getString("headersEnc");
                         it.url = DownloadQueueCrypto.decrypt(key, it.id, "url", it.encryptedUrl);
