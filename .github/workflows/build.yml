@@ -50,6 +50,12 @@ jobs:
           javac -d build/download-header-test src/me/champdev/weblock/DownloadHeaderPolicy.java test/DownloadHeaderPolicyTest.java
           java -cp build/download-header-test me.champdev.weblock.DownloadHeaderPolicyTest
 
+      - name: Test Jellyfin URL credential policy
+        run: |
+          mkdir -p build/jellyfin-url-test
+          javac -d build/jellyfin-url-test src/me/champdev/weblock/JellyfinUrlPolicy.java test/JellyfinUrlPolicyTest.java
+          java -cp build/jellyfin-url-test me.champdev.weblock.JellyfinUrlPolicyTest
+
       # Jelly Lokal is Jellyfin-only: WARP is not initialized or packaged.
       # Pull-request builds are untrusted validation only. Never expose release
       # signing secrets to PR code or PR-controlled workflow changes.
