@@ -21,7 +21,7 @@ The old Home/website, browser, IPTV, addon, cast and source-management activitie
 | `me/champdev/weblock/Sniffer.java` | An old second copy outside the source roots used by `build.sh`; the compiled implementation is `src/me/champdev/weblock/Sniffer.java`. | Removed. |
 | `src/com/stremio/mobile/server/JniStreamingServerController.java` | No source, manifest or build-script caller; its `stream_server` native library is not packaged. | Removed. |
 
-The compiled `src/me/champdev/weblock/Sniffer.java` remains. It is still referenced by player/download compatibility code.
+This statement describes the phase-2 snapshot only. `Sniffer.java` was removed in phase 11 after `Downloads` moved URL normalization to the generic `MediaUrl` helper; no live page-sniffing implementation remains.
 
 ## Application bootstrap isolation
 
@@ -31,10 +31,10 @@ The compiled `src/me/champdev/weblock/Sniffer.java` remains. It is still referen
 
 These classes are not safe to delete based on filename or manifest registration alone:
 
-- `Home.java` still supplies shared player helpers used by `PlayerActivity` and `JellyfinActivity`: rounded backgrounds, accent colors, density conversion, spinner, back/Home navigation, and the shared image cache/loader.
+- `PlayerUi.java` now owns shared Jellyfin/player presentation and artwork helpers. The legacy `Home.java` screen and its wrappers were removed in phase 11.
 - `JellyfinHttpDataSource`, `JellyfinNetworkPolicy`, `JellyfinHeaderPolicy`, `JellyfinImagePolicy`, `JellyfinPlayback`, and `JellyfinUrlPolicy` are part of the Jellyfin authenticated media and artwork path.
 - `Downloads`, `DownloadsActivity`, `DownloadService`, and `DownloadHeaderPolicy` are retained because the download screen/service is still registered.
-- `PlayerStats`, `Subs`, `SubFetch`, `SubSync`, `SpeechMeter`, `Skips`, and other player helpers are referenced by the transplanted player implementation. Their call paths need method-level separation before removal.
+- `PlayerStats`, `Subs`, `SubSync`, and `SpeechMeter` remain in the current playback path. `SubFetch` and `Skips` were removed in phases 10–11 after page-based subtitle fetch and skip-intro logic were detached.
 
 ## PlayerActivity legacy dependency map — phase 7
 
@@ -118,7 +118,7 @@ The following playback paths are intentionally retained:
 - Build #219 at `2389dd4e5e2a7976a02d705a917f24e20987c45b` compiled 179 classes from the manifest dependency closure. `Skips` is now excluded. Uploaded ZIP: 5,942,633 bytes; SHA-256: `82cc7c132aebef6674984ecf6c0a0de2ae6f9778745d1aee1209ec0439c450c9`.
 - Build #219 and pull-request validation #218 both completed successfully.
 
-This is a two-class reduction from Build #217, not proof that the whole inherited browser/catalog stack has been pruned. `Catalog`, `Home`, `WebActivity`, `Nuvio`, `Warp`, and other legacy top-level classes are still in the compiler closure through other classes. Do not delete those files until the remaining `Home`/legacy activity dependency cycle, runtime reflection, manifest and callback references have been separately audited.
+At phase 8 this was a two-class reduction from Build #217; later phases 10–11 completed the remaining method-level separation and verified that the inherited browser/catalog/network stack had left the compiler closure before deleting those sources.
 
 Physical-device playback regression tests have **not** been run as part of CI. Before merging, verify on the target device: Jellyfin Playing → Progress → Stopped, seek/gesture/speed, resume, native and uploaded subtitles including sync, More to Watch, back navigation to Jellyfin, and local downloaded-file playback. Build #219 is CI-validated only; the PR remains open and unmerged.
 
@@ -133,6 +133,40 @@ Removed:
 - `test/DlnaTest.java`: the DLNA/casting implementation had already been removed; this stale test referenced the deleted `Dlna` class.
 - Legacy website/catalog and provider test fixtures: `CatalogTest.java`, `HistoryTest.java`, `PlatformTest.java`, `SourcesTest.java`, `StalkerTest.java`, `fake_stalker.py`, and the catalog/series/TMDB JSON fixtures. These exercised inherited online-catalog, page-history, platform, source-list and Stalker portal features, not the Jellyfin client flow.
 
-Retained test coverage includes Jellyfin URL/header/image policies, the download header and download logic, Nuvio network destination validation still referenced by the inherited player source closure, player statistics, stream sniffing, subtitle retrieval and subtitle synchronization. The `test/stubs` tree remains because `SnifferTest` explicitly compiles against those Android stubs.
+At the phase-9 snapshot, test coverage still included Nuvio network destination validation, stream sniffing and subtitle retrieval. Phases 10–11 removed the obsolete Sniffer/SubFetch tests and stubs, renamed the still-required destination validator to `DownloadNetworkPolicy`, and added `MediaUrlTest`.
 
-No manifest roots, runtime resources, native-player libraries, Media3 dependencies, subtitle code or download code were removed in this phase. The build still has inherited source coupling; the cleanup does not claim that old website/IPTV classes have been removed from the APK. CI must pass on this commit before considering this phase complete.
+No runtime roots or Media3 playback modules were removed in phase 9. Later phases 10–12 removed only source/resource groups proven absent from the current compile/resource reference sets; CI validates the resulting APKs.
+
+
+## Current dependency state — phases 10–12
+
+This section supersedes the historical snapshots above. It records the current branch state after source, test and resource cleanup.
+
+### Phase 10 — detach player and download URL handling
+
+- `PlayerActivity` no longer contains website/WARP proxy routing, PNG-wrapped media transport, Nuvio WebView fallback/provider failover, page-derived episode/history handling, OpenSubtitles or add-on subtitle fetching.
+- Network media is accepted only for Jellyfin playback and uses `JellyfinHttpDataSource` with the configured server policy. The non-Jellyfin player entry is limited to local `file://` and `content://` playback.
+- Local subtitle upload remains available. Its cue file is parsed by `SubSync` and the existing speech-based synchronization pass is retained.
+- `Subs` now uses `PlayerUi` and native dialogs instead of `Home` / `WebActivity`; only subtitle appearance, timing and local UI preferences remain.
+- `Downloads` now uses the generic `MediaUrl` helper and direct HTTP connections. Redirect validation, HTTPS downgrade refusal, download target validation, origin-scoped cookies, header allowlist and timeouts are retained.
+- `PlayerStats` no longer queries WARP state.
+- Measured manifest dependency closure: 174 compiled classes before the player/subtitle separation, 82 after detaching the legacy player branches, then 60 after download transport was separated from Sniffer/WARP. The 60-class build includes `MediaUrl` and the generic download network policy.
+
+### Phase 11 — remove sources proven outside the closure
+
+After CI showed the classes were excluded from the 60-class manifest-rooted build, removed 45 inherited Java files covering old Home/browser/website catalogue, IPTV, Nuvio/add-on, source-management, Stalker, WARP, updater, Sniffer, PNG wrapper, OpenSubtitles fetch and torrent features. Removed their obsolete tests and JVM stubs as well.
+
+- `NuvioNetworkGuard` was renamed to `DownloadNetworkPolicy`; the security checks were kept and the corresponding test was renamed. It remains an active dependency of `Downloads`.
+- `Sniffer` and `AdBlock` were deleted after Downloads switched to `MediaUrl` and the player no longer routed page requests through the sniffer.
+- `SubFetch`, `SubOs`, `Warp`, `Update`, IPTV, catalog, source and webpage classes are no longer present in `src`.
+- Current Java source tree: 22 files; CI manifest dependency closure: 60 class files. Current focused JVM tests cover download network/header policies, MediaUrl, Jellyfin URL/header/image policies, PlayerStats and SubSync.
+
+### Phase 12 — resources and repository footprint
+
+- Pruned legacy strings for websites, IPTV, source lists, Stalker, WARP, trackers, cast and OpenSubtitles. Kept only identifiers referenced by the current Java source set; localized home/player/screen files remain for Arabic, German, Spanish, Hindi, Indonesian and Portuguese.
+- The home string groups now retain only the settings tab and audio-boost labels; the screen resource keeps only the current navigation message. Download and player strings are trimmed to active UI.
+- Removed 26 unused drawable resources and the unused `icon_bg` color while retaining all player/download icons and the adaptive launcher background, foreground and monochrome assets.
+- Resource file count changed from 118 to 63. The launcher foreground bitmap remains present because the adaptive icon XML references it.
+- The old AndroidX WebKit JAR is being removed because no current source/manifest/runtime component uses the WebView compatibility library. Media3, Guava, failureaccess, annotation and concurrent-futures dependencies remain.
+
+Current known limitations: GitHub Actions signs these untrusted branch/PR builds with temporary keys; release signing has not been configured or matched to an installed APK. Physical-device regression scenarios have not yet been run. No claim of device-level playback verification is made.

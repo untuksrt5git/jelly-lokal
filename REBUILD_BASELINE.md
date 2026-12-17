@@ -1,19 +1,50 @@
 # Jelly Lokal architecture baseline
 
-Jelly Lokal is a dedicated Jellyfin client. The launcher entry point is `JellyfinActivity`; the playback screen is `PlayerActivity`; the optional download screen and service are `DownloadsActivity` and `DownloadService`.
+Jelly Lokal is a dedicated Jellyfin client for Android phones, tablets and Android TV. The manifest exposes only the Jellyfin library screen, native player, download screen and download service.
 
-The native player UI and playback-control implementation were retained as a shared code foundation so the app keeps its already-tested gestures, seek controls, speed controls, subtitle rendering and TV navigation. Shared presentation and artwork behavior lives in `PlayerUi`; Jellyfin-specific integration is handled by `JellyfinActivity`, `JellyfinPlayback`, `JellyfinHttpDataSource`, `JellyfinPlaybackReporter` and the Jellyfin network/header/image policies.
+## Active runtime roots
 
-## Cleanup policy
+- `App`: application bootstrap, preferences and shared executors.
+- `JellyfinActivity`: server connection, library browsing, item details, random movie shelf and playback handoff.
+- `PlayerActivity`: native Media3 player, Jellyfin playback session, controls, gesture/seek/speed, subtitle tracks, local subtitle upload and synchronization.
+- `DownloadsActivity` / `DownloadService`: local download list and background download service.
+- `PlayerUi`: shared Jellyfin/player presentation, artwork cache and navigation helpers.
 
-The manifest exposes only the Jellyfin library, native player, download screen and download service components. Old website-catalog, IPTV, addon and browser screens are not part of the Jelly Lokal product flow. `build.sh` starts `javac` from the five manifest roots (`App`, `JellyfinActivity`, `PlayerActivity`, `DownloadsActivity` and `DownloadService`) and lets `-sourcepath src:build` resolve compile-time dependencies. This narrows the compiler roots; it does not mean every inherited class has been pruned. Build #221 compiled 179 classes, and legacy helpers such as `Home`, `WebActivity`, `Catalog` and Nuvio classes still appear in the dependency closure. Do not delete those Java helpers solely because their names look unrelated: first trace compile-time and runtime references, including reflection and callbacks.
+## Current dependency closure
 
-The standalone Go/WARP helper, old website JavaScript assets, previous product documentation and inherited TV banner are not needed by the Jelly Lokal build and are removed from this repository cleanup branch.
+The five manifest roots are compiled with `javac -sourcepath src:build`. CI currently reports **60 compiled class files** from **22 top-level Java source files**. No legacy Home, website, browser, IPTV, Stalker, Nuvio, WARP, catalog, source-management, updater, Sniffer or OpenSubtitles fetch implementation remains in `src`.
 
-## Build pipeline
+Core helper groups:
 
-- Plain Android SDK build using JDK 17, Android platform 34 and Android build-tools; no Gradle wrapper is required.
-- `build.sh` compiles the five manifest entry points and their transitive Java dependencies, then uses D8 to produce the phone and TV APKs.
-- Media3/ExoPlayer handles native playback.
-- Guava and failureaccess are refreshed from Maven Central by `scripts/update-android-deps.sh`; downloaded artifacts are integrity-checked before use.
-- GitHub Actions validates the Android source policies, creates phone and TV APKs, verifies package labels and signatures, and publishes a ZIP artifact containing both APKs and their checksums.
+- Jellyfin transport and security: `JellyfinHttpDataSource`, `JellyfinNetworkPolicy`, `JellyfinUrlPolicy`, `JellyfinHeaderPolicy`, `JellyfinImagePolicy`.
+- Jellyfin session lifecycle: `JellyfinPlayback` and `JellyfinPlaybackReporter` (Playing → Progress → Stopped).
+- Native playback and UI: `PlayerActivity`, `PlayerUi`, `PlayerStats`, `SpeechMeter`.
+- Subtitles: `Subs` and `SubSync`; native Jellyfin text tracks and locally uploaded subtitle files are retained.
+- Downloads: `Downloads`, `DownloadsActivity`, `DownloadService`, `DownloadHeaderPolicy`, `DownloadNetworkPolicy` and `MediaUrl`.
+
+## Playback/network boundary
+
+- Network media playback is opened through the Jellyfin data source and validated against the configured Jellyfin origin.
+- The only non-Jellyfin player inputs accepted are local `file://` and `content://` URIs used by the download screen.
+- Downloads use a separate direct HTTP path with target validation, bounded manual redirects, HTTPS downgrade refusal, exact-origin cookie handling, header allowlisting and fixed connection/read timeouts. The download policy rejects private/local/reserved destinations; it must not be removed as legacy code.
+- No global WARP proxy or webpage sniffing path is used.
+
+## Build and dependencies
+
+- Plain Android SDK build; no Gradle wrapper.
+- JDK 17+, Android platform 34 and Android build-tools.
+- `build.sh` compiles the five manifest roots and their transitive dependencies, then D8 creates the phone and Android TV APKs.
+- Media3/ExoPlayer supplies playback, including HLS and DASH.
+- Guava and failureaccess are refreshed and integrity-checked by `scripts/update-android-deps.sh`.
+- AndroidX WebKit is not needed by the current app and is excluded from the dependency set.
+- GitHub Actions runs the focused policy tests, builds both APKs, checks app labels/signatures and verifies SHA-256 manifests.
+
+## Focused tests
+
+The current test tree covers download URL policy, download header policy, Downloads parsing/segments, Jellyfin URL/header/image policies, MediaUrl normalization, PlayerStats and SubSync. MediaUrl tests cover normal media URLs, query stripping, proxy-carried media URLs and referrer parameters.
+
+## Current verification and limits
+
+The current cleanup branch has CI validation for the current dependency closure. That confirms compilation, APK packaging and checksum verification, not playback on a physical Android device. The required device regression tests remain: Jellyfin session lifecycle, seek/gesture/speed, resume, native and uploaded subtitles with synchronization, More to Watch/back navigation, and local `file://` / `content://` playback.
+
+Release signing is also not finalized. CI PR/branch artifacts use temporary signing keys until the original release keystore can be located and matched to an installed APK, or a new stable release identity is explicitly chosen.
