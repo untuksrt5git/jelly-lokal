@@ -52,7 +52,7 @@ final class JellyfinPlayback {
         return "";
     }
 
-    static String streamUrl(String server, String itemId, String token, JSONObject source) throws IOException {
+    static String streamUrl(String server, String itemId, JSONObject source) throws IOException {
         String direct = source.optString("DirectPlayUrl", "");
         String transcode = source.optString("TranscodingUrl", "");
         String method = playMethod(source);
@@ -66,14 +66,32 @@ final class JellyfinPlayback {
                 .append("/Videos/").append(Uri.encode(itemId)).append("/stream?");
             String sourceId = source.optString("Id", "");
             if (!sourceId.isEmpty()) endpoint.append("MediaSourceId=").append(Uri.encode(sourceId)).append("&");
-            endpoint.append("api_key=").append(Uri.encode(token));
-            if ("DirectStream".equals(method) || "DirectPlay".equals(method)) endpoint.append("&static=true");
+            if ("DirectStream".equals(method) || "DirectPlay".equals(method)) endpoint.append("static=true");
             url = endpoint.toString();
         }
         if (url == null || url.trim().isEmpty()) throw new IOException("Jellyfin returned an empty playback URL");
         if (!url.startsWith("http://") && !url.startsWith("https://"))
             url = trimSlash(server) + (url.startsWith("/") ? "" : "/") + url;
-        return url;
+        return withoutApiKey(url);
+    }
+
+    /** Remove URL credentials from server-provided playback URLs; the transport supplies X-Emby-Token. */
+    static String withoutApiKey(String value) throws IOException {
+        try {
+            Uri parsed = Uri.parse(value);
+            String query = parsed.getEncodedQuery();
+            if (query == null || query.isEmpty()) return value;
+            Uri.Builder clean = parsed.buildUpon().clearQuery();
+            for (String pair : query.split("&")) {
+                if (pair.isEmpty()) continue;
+                int equals = pair.indexOf('=');
+                String key = Uri.decode(equals < 0 ? pair : pair.substring(0, equals));
+                if ("api_key".equalsIgnoreCase(key)) continue;
+                String val = Uri.decode(equals < 0 ? "" : pair.substring(equals + 1));
+                clean.appendQueryParameter(key, val);
+            }
+            return clean.build().toString();
+        } catch (RuntimeException invalid) { throw new IOException("Invalid Jellyfin playback URL", invalid); }
     }
 
     private static String trimSlash(String value) {
