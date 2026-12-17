@@ -395,7 +395,7 @@ public class PlayerActivity extends Activity {
                 final String streamJson = streams.toString();
                 final long readyResumeMs = Math.max(0, resumeTicks / 10000L);
                 runOnUiThread(() -> {
-                    Intent next = PlayerActivity.open(this, readyUrl, "", Collections.singletonMap("X-Emby-Token", auth), new ArrayList<>(), itemTitle);
+                    Intent next = PlayerActivity.open(this, readyUrl, "", Collections.emptyMap(), new ArrayList<>(), itemTitle);
                     next.putExtra("jellyfinServer", host);
                             next.putExtra("jellyfinUserId", user);
                     next.putExtra("jellyfinItemId", itemId);
