@@ -477,13 +477,14 @@ public final class JellyfinActivity extends Activity {
                     android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
                     bounds.inJustDecodeBounds = true;
                     android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
-                    int sample = 1;
-                    int target = Math.max(120, maxWidth);
-                    while (Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= target) sample *= 2;
+                    if (!JellyfinImagePolicy.allowDimensions(bounds.outWidth, bounds.outHeight))
+                        throw new java.io.IOException("Jellyfin artwork has unsafe image dimensions");
                     android.graphics.BitmapFactory.Options decode = new android.graphics.BitmapFactory.Options();
-                    decode.inSampleSize = sample;
+                    decode.inSampleSize = JellyfinImagePolicy.sampleSize(bounds.outWidth, bounds.outHeight, maxWidth);
                     decode.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
-                    return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, decode);
+                    android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, decode);
+                    if (bitmap == null) throw new java.io.IOException("Jellyfin artwork could not be decoded");
+                    return bitmap;
                 }
             } finally {
                 conn.disconnect();
