@@ -128,8 +128,6 @@ public class PlayerActivity extends Activity {
     View rew, fwd;                       // the -10 / +10 buttons beside play
     TextView epLine;                     // "Season 1 · Episode 3" under the title
     LinearLayout gesture;                // brightness / volume swipe indicator
-    boolean gestureDownPrepared;          // DOWN recorded by the root before children receive the touch
-    boolean gestureIntercepting;          // root has taken over a swipe after touch slop
     ImageView gestureIcon;
     View gestureFill;                    // the filled part of the indicator's vertical bar
     TextView gestureText;
@@ -605,63 +603,7 @@ public class PlayerActivity extends Activity {
     }
 
     void buildUi() {
-        FrameLayout root = new FrameLayout(this) {
-            boolean trackingTouch, childCancelled;
-
-            @Override public boolean dispatchTouchEvent(MotionEvent ev) {
-                int action = ev.getActionMasked();
-                if (action == MotionEvent.ACTION_DOWN) {
-                    trackingTouch = true;
-                    childCancelled = false;
-                    gestureDownPrepared = true;
-                    gestureIntercepting = false;
-                    swipe(this, ev); // capture the origin before any child can claim/disallow the stream
-                    return super.dispatchTouchEvent(ev);
-                }
-
-                if (trackingTouch && !gestureIntercepting) {
-                    float dx = ev.getX() - downX;
-                    float dy = ev.getY() - downY;
-                    float slop = dp(14);
-                    boolean horizontalSeek = action == MotionEvent.ACTION_MOVE
-                        && !App.tv && player != null && !player.isCurrentMediaItemLive()
-                        && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy);
-                    boolean verticalControl = action == MotionEvent.ACTION_MOVE
-                        && swipeOn() && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)
-                        && ev.getX() >= dp(28) && ev.getX() <= getWidth() - dp(28);
-                    boolean pinch = action == MotionEvent.ACTION_POINTER_DOWN && !App.tv;
-                    if (horizontalSeek || verticalControl || pinch) {
-                        gestureIntercepting = true;
-                        if (!childCancelled) {
-                            MotionEvent cancel = MotionEvent.obtain(ev);
-                            cancel.setAction(MotionEvent.ACTION_CANCEL);
-                            super.dispatchTouchEvent(cancel);
-                            cancel.recycle();
-                            childCancelled = true;
-                        }
-                    }
-                }
-
-                if (gestureIntercepting) {
-                    swipe(this, ev);
-                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                        trackingTouch = false;
-                        childCancelled = false;
-                        gestureIntercepting = false;
-                        gestureDownPrepared = false;
-                    }
-                    return true;
-                }
-
-                boolean handled = super.dispatchTouchEvent(ev);
-                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                    trackingTouch = false;
-                    childCancelled = false;
-                    gestureDownPrepared = false;
-                }
-                return handled;
-            }
-        };
+        FrameLayout root = new FrameLayout(this);
         playerRoot = root;
         root.setBackgroundColor(Color.BLACK);
         root.setDefaultFocusHighlightEnabled(false);   // a remote key would grey out the whole picture
@@ -671,14 +613,6 @@ public class PlayerActivity extends Activity {
         texture.setVisibility(View.GONE);
         root.addView(texture, new FrameLayout.LayoutParams(-1, -1));
 
-        // Dedicated transparent surface handles taps on the uncovered picture.
-        // The parent intercepts only after a real swipe is recognized, so a drag
-        // can start over any button while an ordinary tap still clicks that button.
-        FrameLayout gestureLayer = new FrameLayout(this);
-        gestureLayer.setBackgroundColor(Color.TRANSPARENT);
-        gestureLayer.setClickable(true);
-        gestureLayer.setFocusable(false);
-        root.addView(gestureLayer, new FrameLayout.LayoutParams(-1, -1));
         // Keep video surfaces passive. The full-screen root owns gestures, matching
         // StreamHub: video surfaces and the TextureView swap must not steal the stream.
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -929,7 +863,8 @@ public class PlayerActivity extends Activity {
             });
         }
         FrameLayout.LayoutParams speedRailLp = new FrameLayout.LayoutParams(
-            dp(56), -2, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            dp(56), -2, Gravity.TOP | Gravity.RIGHT);
+        speedRailLp.topMargin = dp(72);
         speedRailLp.rightMargin = dp(10);
         overlay.addView(speedQuickRail, speedRailLp);
         refreshQuickSpeedButtons();
@@ -1095,14 +1030,12 @@ public class PlayerActivity extends Activity {
             bottomBar.setPadding(pad2 + l, dp(30), pad2 + r, dp(10) + bt);
             return in;
         });
-        gestureLayer.setOnTouchListener((v, ev) -> {
-            if (gestureDownPrepared && ev.getActionMasked() == MotionEvent.ACTION_DOWN)
-                return true; // the parent already recorded this DOWN; keep the flag for MOVE interception
-            if (gestureIntercepting && ev.getActionMasked() == MotionEvent.ACTION_CANCEL)
-                return true; // parent is taking over; do not cancel the gesture detector's recorded DOWN
-            swipe(playerRoot, ev);
-            return true;
+        root.setOnClickListener(v -> {
+            if (panel != null) closePanel();
+            else if (controls.getVisibility() == View.VISIBLE) hideControls();
+            else showControls();
         });
+        root.setOnTouchListener(this::swipe);
         setContentView(root);
         // The player root is the single owner of immersive flags. Do not let the
         // decor view independently overwrite them when focus returns after rotation.
@@ -1171,49 +1104,16 @@ public class PlayerActivity extends Activity {
     }
 
     boolean swipe(View v, MotionEvent ev) {
-        if (pinchDetector == null) pinchDetector = new android.view.ScaleGestureDetector(this, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            @Override public boolean onScaleBegin(android.view.ScaleGestureDetector detector) {
-                pinching = true;
-                swipeKind = -1;
-                centerScrubbing = false;
-                dragging = false;
-                return !App.tv;
-            }
-            @Override public boolean onScale(android.view.ScaleGestureDetector detector) {
-                pinchScale = Math.max(1f, Math.min(2.5f, pinchScale * detector.getScaleFactor()));
-                fit();
-                notice.setText(String.format(Locale.US, "%.1fx", pinchScale));
-                notice.setVisibility(View.VISIBLE);
-                return true;
-            }
-            @Override public void onScaleEnd(android.view.ScaleGestureDetector detector) {
-                pinching = false;
-                App.main.postDelayed(() -> { if (!pinching && notice != null) notice.setVisibility(View.GONE); }, 650);
-            }
-        });
-        boolean scaling = pinchDetector.onTouchEvent(ev);
-        if (pinching || scaling || ev.getPointerCount() > 1) {
-            if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                pinching = false;
-                swipeKind = 0;
-            }
-            return true;
-        }
         if (taps == null) taps = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
-
-            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
-                if (hudTapRestored) { hudTapRestored = false; return true; }
-                if (panel != null) closePanel();
-                else if (controls.getVisibility() == View.VISIBLE) hideControls();
-                else showControls();
-                return true;
-            }
 
             // Hold: the right half plays at 2x, the left half goes back at 2x, until you let go
             @Override public void onLongPress(MotionEvent e) {
                 if (swipeKind != 0 || player == null || player.isCurrentMediaItemLive()) return;
-                // Parent interception already sent ACTION_CANCEL to the original child.
+                MotionEvent c = MotionEvent.obtain(e);   // not a tap any more: the controls stay as they are
+                c.setAction(MotionEvent.ACTION_CANCEL);
+                v.onTouchEvent(c);
+                c.recycle();
                 holdStart(e.getX() > v.getWidth() / 2f);
             }
 
@@ -1236,9 +1136,7 @@ public class PlayerActivity extends Activity {
                 downY = ev.getY();
                 swipeKind = 0;
                 centerScrubbing = false;
-                // Consume DOWN so Android keeps delivering MOVE/UP to this
-                // listener; returning false here silently disables swipe gestures.
-                return true;
+                return false;
             case MotionEvent.ACTION_MOVE: {
                 if (centerScrubbing) {
                     if (player == null || player.isCurrentMediaItemLive()) return true;
@@ -1256,12 +1154,14 @@ public class PlayerActivity extends Activity {
                     scrubHud.setVisibility(View.VISIBLE);
                     return true;
                 }
-                if (swipeKind < 0) return true;
+                if (swipeKind < 0) return false;
                 float dx = ev.getX() - downX, dy = ev.getY() - downY;
                 if (swipeKind == 0) {
                     float slop = dp(14);
                     if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
-                        if (!App.tv && player != null && !player.isCurrentMediaItemLive()) {
+                        if (!App.tv && player != null && !player.isCurrentMediaItemLive()
+                            && Math.abs(dy) < slop && downX > v.getWidth() * 0.22f && downX < v.getWidth() * 0.78f
+                            && downY > v.getHeight() * 0.22f && downY < v.getHeight() * 0.78f) {
                             long duration = player.getDuration();
                             if (duration > 0 && duration != C.TIME_UNSET) {
                                 centerScrubbing = true;
@@ -1272,17 +1172,23 @@ public class PlayerActivity extends Activity {
                                 scrubHud.setVisibility(View.VISIBLE);
                                 scrubLabel.setText("±00:00   " + clock(centerScrubStart) + " / " + clock(duration));
                                 scrubLabel.bringToFront();
-                                // The root has already canceled the original child target.
+                                MotionEvent c = MotionEvent.obtain(ev);
+                                c.setAction(MotionEvent.ACTION_CANCEL);
+                                v.onTouchEvent(c);
+                                c.recycle();
                                 return true;
                             }
                         }
-                        swipeKind = -1; return true;
+                        swipeKind = -1; return false;
                     }
-                    if (Math.abs(dy) < slop) return true;
-                    if (!swipeOn() || downX < dp(28) || downX > v.getWidth() - dp(28)) { swipeKind = -1; return true; }   // off in Settings, or the screen's edge (the system's back swipe)
+                    if (Math.abs(dy) < slop) return false;
+                    if (!swipeOn() || downX < dp(28) || downX > v.getWidth() - dp(28)) { swipeKind = -1; return false; }   // off in Settings, or the screen's edge (the system's back swipe)
                     swipeKind = downX < v.getWidth() / 2f ? 1 : 2;
                     startLevel = swipeKind == 1 ? brightnessNow() : volumeNow();
-                    // The root has already canceled the original child target.
+                    MotionEvent c = MotionEvent.obtain(ev);   // the view saw a press: end it so it does not count as a tap
+                    c.setAction(MotionEvent.ACTION_CANCEL);
+                    v.onTouchEvent(c);
+                    c.recycle();
                 }
                 float level = Math.max(swipeKind == 1 ? 0.02f : 0f, Math.min(1f, startLevel - dy / (v.getHeight() * 0.7f)));
                 if (swipeKind == 1) {
@@ -1320,7 +1226,7 @@ public class PlayerActivity extends Activity {
                 return was;
             }
             default:
-                return true;
+                return swipeKind > 0;
         }
     }
 
