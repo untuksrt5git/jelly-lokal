@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="branding/jelly-lokal-banner.svg" alt="Jelly Lokal — your Jellyfin library, a real Android player" width="100%">
+</p>
+
 # Jelly Lokal
 
 **Jelly Lokal** is a dedicated Jellyfin client for Android phones, tablets and Android TV. It connects to a Jellyfin server that you control and plays your library with a native Android media player.
