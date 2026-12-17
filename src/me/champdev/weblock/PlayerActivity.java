@@ -98,6 +98,7 @@ public class PlayerActivity extends Activity {
     LinearLayout speedQuickRail;
     final float[] QUICK_SPEEDS = {1f, 1.5f, 2f, 3f};
     boolean fullscreenMode;
+    ImageView fullscreenTop;
     final List<LinearLayout> chips = new ArrayList<>();
     LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipAudio, chipSubs, chipDownload, chipMore;
     Catalog.Title seriesInfo;   // the series playing, with its episodes (for Episodes and Next)
@@ -204,8 +205,8 @@ public class PlayerActivity extends Activity {
         }
         base = Sniffer.path(url);
         Subs.delayMs = 0;   // timing belongs to one video
-        // The manifest says fullUser: a phone opens the player the way it is held (no landscape flash), a TV is landscape anyway.
-        // The Full screen button turns a phone by hand.
+        // A phone already held in landscape starts in fullscreen; the button can always return to portrait.
+        fullscreenMode = !App.tv && landscape();
         if (getIntent().hasExtra("mime")) sibs = Iptv.siblings(channel());   // a live channel: its neighbours
         buildUi();
         routeThroughWarp();
@@ -707,7 +708,15 @@ public class PlayerActivity extends Activity {
         top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
         if (!App.tv && !getIntent().hasExtra("jellyfinItemId")) {   // Jellyfin playback returns to its own library, never to StreamHub Home
             ImageView house = circle(R.drawable.ic_p_home, 40, () -> Home.goHome(this));
+            house.setContentDescription(App.t(R.string.player_home));
             top.addView(house);
+        }
+        if (!App.tv) {
+            fullscreenTop = circle(R.drawable.ic_p_fullscreen, 40, this::toggleFullscreen);
+            fullscreenTop.setContentDescription(App.t(R.string.player_full_screen));
+            LinearLayout.LayoutParams fullLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+            fullLp.leftMargin = dp(6);
+            top.addView(fullscreenTop, fullLp);
         }
         overlay.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
@@ -1442,8 +1451,9 @@ public class PlayerActivity extends Activity {
         if (sp != 1f) info.add(speedLabel(sp));
         epLine.setText(String.join("  \u00B7  ", info));
         epLine.setVisibility(info.isEmpty() ? View.GONE : View.VISIBLE);
-        ((ImageView) chipRotate.getChildAt(0)).setImageResource(landscape() ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
-        show(chipRotate, !App.tv || getIntent().hasExtra("jellyfinItemId"), App.t(landscape() ? R.string.player_portrait : R.string.player_full_screen));
+        ((ImageView) chipRotate.getChildAt(0)).setImageResource(fullscreenMode ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
+        show(chipRotate, App.tv && getIntent().hasExtra("jellyfinItemId"), App.t(fullscreenMode ? R.string.player_portrait : R.string.player_full_screen));
+        syncFullscreenButton();
         fitChips();
     }
 
@@ -2138,7 +2148,14 @@ public class PlayerActivity extends Activity {
                 : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
         }
         applyFullscreenSystemUi();
+        syncFullscreenButton();
         showControls();
+    }
+
+    void syncFullscreenButton() {
+        if (fullscreenTop == null) return;
+        fullscreenTop.setImageResource(fullscreenMode ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
+        fullscreenTop.setContentDescription(App.t(fullscreenMode ? R.string.player_portrait : R.string.player_full_screen));
     }
 
     void applyFullscreenSystemUi() {
@@ -2163,6 +2180,7 @@ public class PlayerActivity extends Activity {
         int pad = dp(24);
         chipRow.getLayoutParams().width = getResources().getDisplayMetrics().widthPixels - 2 * pad;
         chipLayoutKey = "";
+        syncFullscreenButton();
         refreshChips();
     }
 
