@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.util.LruCache;
 import android.view.View;
 import android.widget.Toast;
+import android.widget.ImageView;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -95,6 +96,11 @@ final class PlayerUi {
 
     static void goHome(Activity a) {
         a.startActivity(new Intent(a, JellyfinActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+
+    static void show(ImageView into, Bitmap bitmap, View placeholder) {
+        into.setImageBitmap(bitmap);
+        if (placeholder != null) placeholder.setVisibility(View.GONE);
     }
 
     static Bitmap anySize(String url) {

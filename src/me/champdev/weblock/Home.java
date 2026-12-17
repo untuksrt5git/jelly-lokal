@@ -3782,6 +3782,10 @@ public class Home extends Activity {
     static Bitmap fetch(String url, int min) { return PlayerUi.fetch(url, min); }
     static Bitmap fetch(String url, int min, String referer) { return PlayerUi.fetch(url, min, referer); }
 
+    void show(ImageView into, Bitmap bitmap, View placeholder) {
+        PlayerUi.show(into, bitmap, placeholder);
+    }
+
     void toast(String s) {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
