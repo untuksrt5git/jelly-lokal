@@ -191,3 +191,12 @@ This section supersedes earlier signing caveats above. Main Build #302 completed
 - Actions artifact `Jelly-Lokal-v1.0.0-302` was uploaded successfully.
 
 The installed Build #302 can therefore receive future updates built with the same preserved release keystore, provided the repository continues to use that key and Android's package/version update requirements are met.
+
+
+## DNS-pinned download transport (PR #3)
+
+- OkHttp JVM `5.5.1` is used for the custom DNS callback that supplies only the validated IP list to the download socket. The original HTTPS hostname stays in the URL so TLS SNI and certificate hostname verification remain active. The upstream project lists 5.5.1 as its current release and supports Java 8+ / Android API 21+; Jelly Lokal targets API 26+. (Reviewed 2026-12-18.)
+- Runtime dependencies: OkHttp `5.5.1`, Okio JVM `3.18.1`, Kotlin stdlib `2.1.21`.
+- OkHttp SHA-256: `4039527bd1f2e40b66e20b0e52c689cf56074b938ea02678141495f5160f1047`.
+- Okio SHA-256: `b97b640557a650d15411f2be29aef558c4e422a83653cb18ba494311dbed18be`.
+- Kotlin stdlib SHA-256 remains pinned to `263bdc679e1f62012db7b091796279b6d71cf36f4797a98ff1ace05835f201c8` from JetBrains dependency-verification metadata.
