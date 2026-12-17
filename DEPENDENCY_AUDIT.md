@@ -36,13 +36,13 @@ These classes are not safe to delete based on filename or manifest registration 
 - `Downloads`, `DownloadsActivity`, `DownloadService`, and `DownloadHeaderPolicy` are retained because the download screen/service is still registered.
 - `PlayerStats`, `Subs`, `SubFetch`, `SubSync`, `SpeechMeter`, `Skips`, and other player helpers are referenced by the transplanted player implementation. Their call paths need method-level separation before removal.
 
-## PlayerActivity legacy dependency map — phase 6
+## PlayerActivity legacy dependency map — phase 7
 
 The player is a shared implementation transplanted from the earlier StreamHub player. The following groups are distinct legacy branches; they are not Jellyfin server-reporting or core Media3 playback code.
 
 | Group | Current call sites / coupling | State |
 | --- | --- | --- |
-| IPTV / live-channel navigation | `channel()`, `sibs`, `channelStep()`, `channelsShelf()`, `playChannel()`, channel chips in `refreshChips()`, live reconnect and health-save callbacks. | Legacy-only. Still referenced directly from the player; isolate before removing `Iptv.java`. |
+| IPTV / live-channel navigation | `Home.java` and `IptvActivity.java` still own legacy playlist/history/channel screens. The `PlayerActivity` live-channel shelf, channel +/- and channel retry/report hooks have been detached in phase 7. | No longer referenced directly by `PlayerActivity`. `Iptv.java` remains pulled by the unregistered legacy `Home` / `IptvActivity` cycle; do not delete it until that separate UI branch is removed. The `mime` extra is retained for local download media type and download/resume guards. |
 | Online catalog / episodes | `Catalog.Title seriesInfo`, `moreShelf()`, `pageEpisode()`, `loadSkips()`, `loadSeries()`, `episodeStep()`, `playEpisode()`, `episodesPanel()`, `TitleActivity` handoff. | Legacy-only. Keep episode/skip UI behavior separate from Jellyfin playback before removing catalog classes. |
 | Browser / page integration | `WebActivity.active` is consulted for page title, server/quality selection, show metadata, stream changes, subtitle lookup and episode flow. Several callbacks return to the active page. | Legacy-only but widely coupled. Must replace page-derived state with Jellyfin intent/metadata before detaching `WebActivity.java`. |
 | Nuvio / addon fallback | Non-Jellyfin URL guard, Nuvio-specific unsupported-container WebView fallback, HTTP/DNS provider failover and next-provider intents in `onPlayerError()`; `NuvioResolverActivity` and `NuvioNetworkGuard`. | Legacy-only. The Jellyfin media path is separately validated by `JellyfinNetworkPolicy`; preserve that boundary while removing non-Jellyfin retries. |
@@ -89,5 +89,7 @@ The Android build now invokes javac from the five components registered in Andro
 - Build #208 (legacy tracker account UI/auth removed from `Home`): 181 compiled classes; `AniList`, `Mal`, `Simkl`, `PunchPlay`, `Trakt`, `AuthActivity` and `AnimeSync` were excluded. Artifact ZIP: 5,957,234 bytes (SHA-256 `3711a6dfb13be752c71d786ed5e3d2621cdc6468cbd15aa36cafaca5d59c2e9e`).
 
 The active player marker `PlayerActivity.current` remains intentionally: `WebActivity` still reads it in a legacy callback guard. A first attempt to remove that field failed compilation; the field and its onCreate/onDestroy lifecycle were restored without restoring the Cast feature.
+- Phase 7 detached IPTV channel controls, player channel navigation, IPTV live retry and health callbacks from `PlayerActivity`; `mime` remains for local download playback.
+
 
 Runtime-only or reflection-only dependencies still require explicit audit. Before deleting more source files, detach the legacy branches from PlayerActivity and inspect any class-name strings/callbacks that could load optional code dynamically. Keep the current source closure intact until that method-level split has its own passing build and playback regression test.

@@ -166,70 +166,6 @@ public class PlayerActivity extends Activity {
         return intent;
     }
 
-    /** The IPTV channel's own address for its records; a Stalker channel plays from a link made for this one play. */
-    String channel() {
-        String c = getIntent().getStringExtra("channel");
-        return c != null ? c : getIntent().getStringExtra("url");
-    }
-
-    @Override protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        current = this;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        String url = getIntent().getStringExtra("url");
-        if (url == null) { finish(); return; }
-        if (getIntent().hasExtra("jellyfinItemId")) {
-            try {
-                String jellyfinServer = getIntent().getStringExtra("jellyfinServer");
-                JellyfinNetworkPolicy.validateMedia(this, jellyfinServer, url);
-            } catch (Exception blocked) {
-                android.widget.Toast.makeText(this, "Jellyfin requires the same local Wi-Fi network: " + blocked.getMessage(), android.widget.Toast.LENGTH_LONG).show();
-                finish();
-                return;
-            }
-        } else {
-            try { NuvioNetworkGuard.validate(new java.net.URL(url)); }
-            catch (Exception blocked) {
-                android.widget.Toast.makeText(this, "Private/LAN video sources are blocked: " + blocked.getMessage(), android.widget.Toast.LENGTH_LONG).show();
-                finish();
-                return;
-            }
-        }
-        base = Sniffer.path(url);
-        Subs.delayMs = 0;   // timing belongs to one video
-        if (getIntent().hasExtra("mime")) sibs = Iptv.siblings(channel());   // a live channel: its neighbours
-        buildUi();
-        routeThroughWarp();
-        startPlayer(url);
-    }
-
-    List<Iptv.Channel> sibs = new ArrayList<>();   // a live channel's category and then the country's other ones, for Channels and the +/- keys
-
-    /** The channel `dir` places on in its category (wraps round); null when this is not a listed channel. */
-    Iptv.Channel channelStep(int dir) {
-        for (int i = 0; i < sibs.size() && sibs.size() > 1; i++)
-            if (sibs.get(i).url.equals(channel())) return sibs.get(((i + dir) % sibs.size() + sibs.size()) % sibs.size());
-        return null;
-    }
-
-    void playChannel(Iptv.Channel c) {
-        if (c == null) return;
-        say(c.name);
-        Iptv.play(this, c);
-        finish();
-    }
-
-    /** The channels of this one's category, then the country's other categories, as a strip of cards along the bottom (a window of them around the one playing). */
-    void channelsShelf() {
-        int at = 0;
-        for (int i = 0; i < sibs.size(); i++) if (sibs.get(i).url.equals(channel())) at = i;
-        int from = Math.max(0, at - 20);
-        List<Iptv.Channel> list = sibs.subList(from, sibs.size());   // this category, then the country's other ones; the strip adds cards as it is scrolled
-        Iptv.Channel me = sibs.get(at);
-        shelf(App.t(R.string.player_channels) + "  \u00B7  " + Iptv.groupName(me.cats[0]) + (me.country.isEmpty() ? "" : "  \u00B7  " + me.country), list.size(), 0,
-            i -> new String[]{list.get(i).name, list.get(i).logo}, i -> { if (list.get(i) != me) playChannel(list.get(i)); }, at - from);
-    }
-
     /** More to Watch is isolated by playback origin: Jellyfin sessions only query their own server. */
     void moreShelf() {
         if (getIntent().hasExtra("jellyfinItemId")) {
@@ -816,14 +752,14 @@ public class PlayerActivity extends Activity {
         chipRow.setClipChildren(false);
         chipRow.setClipToPadding(false);
         bar.setClipChildren(false);
-        chipPrev = chip(R.drawable.ic_p_prev, () -> { int[] n = episodeStep(-1); if (n != null) playEpisode(n[0], n[1]); else playChannel(channelStep(-1)); });
-        chipNext = chip(R.drawable.ic_p_next, () -> { int[] n = episodeStep(1); if (n != null) playEpisode(n[0], n[1]); else playChannel(channelStep(1)); });
+        chipPrev = chip(R.drawable.ic_p_prev, () -> { int[] n = episodeStep(-1); if (n != null) playEpisode(n[0], n[1]); });
+        chipNext = chip(R.drawable.ic_p_next, () -> { int[] n = episodeStep(1); if (n != null) playEpisode(n[0], n[1]); });
         chipQuality = chip(R.drawable.ic_p_quality, this::pickQuality);
         chipAudio = chip(R.drawable.ic_p_language, () -> pickTrack(player.getCurrentTracks(), C.TRACK_TYPE_AUDIO, App.t(R.string.player_audio), false));
         chipDub = chip(R.drawable.ic_p_language, this::pickSubDub);
         chipEpisodes = chip(R.drawable.ic_p_episodes, () -> {
             if (shelfOpen) { closePanel(); return; }   // pressed again: the strip closes
-            if (sibs.size() > 1) channelsShelf(); else if (seriesInfo != null) episodesPanel(); else moreShelf();
+            if (seriesInfo != null) episodesPanel(); else moreShelf();
         });
         chipServers = chip(R.drawable.ic_p_servers, () -> pickServer());
         chipSubs = chip(R.drawable.ic_p_subs, () -> pickTrack(player.getCurrentTracks(), C.TRACK_TYPE_TEXT, App.t(R.string.player_subtitles), true));
@@ -1291,9 +1227,6 @@ public class PlayerActivity extends Activity {
     boolean debugOn;
     final long createdAt = SystemClock.elapsedRealtime();
     long readyAt;   // the first time the video was ready to play, for "opened in"
-    static final long[] RETRY_WAIT = {2000, 4000, 8000, 15000, 30000};
-    int retries;
-    long lastRetryAt;
     final Runnable debugTick = new Runnable() {
         @Override public void run() {
             if (!debugOn || player == null || isFinishing() || offScreen) return;
@@ -1368,11 +1301,10 @@ public class PlayerActivity extends Activity {
         show(chipDownload, canDownload(), App.t(R.string.player_download));
         show(chipMore, true, App.t(R.string.player_more));
         int[] next = episodeStep(1), prev = episodeStep(-1);
-        Iptv.Channel up = channelStep(1), dn = channelStep(-1);   // a live channel: the same three buttons move through its category
-        show(chipPrev, prev != null || dn != null, prev != null ? App.t(R.string.player_prev_episode, prev[0], prev[1]) : dn != null ? dn.name : "");
+        show(chipPrev, prev != null, prev != null ? App.t(R.string.player_prev_episode, prev[0], prev[1]) : "");
         boolean movie = seriesInfo == null && !getIntent().hasExtra("mime");   // a movie: the same button offers other movies
-        show(chipEpisodes, seriesInfo != null || up != null || movie, App.t(up != null ? R.string.player_channels : movie ? R.string.player_more_watch : R.string.player_episodes));
-        show(chipNext, next != null || up != null, next != null ? App.t(R.string.player_next_episode, next[0], next[1]) : up != null ? up.name : "");
+        show(chipEpisodes, seriesInfo != null || movie, App.t(movie ? R.string.player_more_watch : R.string.player_episodes));
+        show(chipNext, next != null, next != null ? App.t(R.string.player_next_episode, next[0], next[1]) : "");
         String sd = subDubNow();
         show(chipDub, subDub().size() >= 2, App.t(R.string.player_sub_dub, sd));
         if (!sd.equals(chipDub.getTag())) {   // its icon says which: SUB or DUB (or the first letters of another, like HIN)
@@ -1644,7 +1576,7 @@ public class PlayerActivity extends Activity {
         DataSource.Factory pieces = () -> new Unwrapped(guardedWeb.createDataSource());
         DataSource.Factory data = new androidx.media3.datasource.DefaultDataSource.Factory(this, pieces);   // downloaded subtitles are local files
 
-        // IPTV passes its own media type ("" = let ExoPlayer read it off the URL); pages hand over HLS, DASH or a live FLV
+        // Local downloads may supply a file MIME; Jellyfin streams use the dedicated network/source metadata path.
         String mediaPath = Sniffer.path(url).toLowerCase(Locale.ROOT);
         String declaredMime = getIntent().hasExtra("contentMime") ? getIntent().getStringExtra("contentMime")
             : getIntent().hasExtra("mime") ? getIntent().getStringExtra("mime") : "";
@@ -1781,7 +1713,6 @@ public class PlayerActivity extends Activity {
         player.addAnalyticsListener(stats);
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) {
-                if (s == Player.STATE_READY && readyAt == 0) readyAt = SystemClock.elapsedRealtime();
                 if (s == Player.STATE_READY && getIntent().hasExtra("jellyfinItemId")) { applyJellyfinDefaultTracks(); syncJellyfinTrackIndexes(); }
                 if (s == Player.STATE_READY && jellyfinResumePending && player != null) {
                     player.seekTo(jellyfinResumeTargetMs);
@@ -1790,7 +1721,6 @@ public class PlayerActivity extends Activity {
                 }
                 if (s == Player.STATE_READY && getIntent().hasExtra("jellyfinItemId") && !jellyfinSessionStarted()) reportJellyfin("Playing");
                 spinner.setVisibility(s == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
-                if (s == Player.STATE_READY && getIntent().hasExtra("mime")) Iptv.played(channel());
                 if (s == Player.STATE_READY && !subsTried) { subsTried = true; autoSubs(); loadSkips(); }
                 if (s == Player.STATE_ENDED) {
                     resume.remove(base);
@@ -1858,7 +1788,6 @@ public class PlayerActivity extends Activity {
             @Override public void onCues(CueGroup group) { showCues(group); }
 
             @Override public void onPlayerError(PlaybackException e) {
-                if (reconnect(e)) return;
                 // Some Nuvio providers expose an extension-labeled endpoint whose bytes are not
                 // a valid MP4/known container. Fall back once to the legacy embedded WebView
                 // media controls instead of leaving the user at an unsupported-container error.
@@ -2076,7 +2005,6 @@ public class PlayerActivity extends Activity {
         if (at == null) at = resume.get(base);
         if (carryMs > 0 && SystemClock.elapsedRealtime() - carryAt < 45000) at = carryMs;
         carryMs = 0;
-        if (getIntent().hasExtra("castAt")) at = getIntent().getLongExtra("castAt", 0);   // sent from a phone: carry on where it was
         startedAt = at == null ? 0 : at;
         if (at != null && at > 10000) say(App.t(R.string.player_resumed_at, clock(at)));
         if (getIntent().hasExtra("jellyfinItemId") && at != null && at > 0) {
@@ -2277,31 +2205,6 @@ public class PlayerActivity extends Activity {
         say(s, 1200);
     }
 
-    /** Retry expiring IPTV/live links at the live edge. Site VOD errors are left to the page/player fallback. */
-    boolean reconnect(PlaybackException e) {
-        // Nuvio VOD sources must go through the source failover path in onPlayerError.
-        // Retrying the same expiring URL here would prevent trying the next provider URL.
-        if (getIntent().getBooleanExtra("nuvio_stream", false)) return false;
-        boolean behind = e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW;
-        if (!getIntent().hasExtra("mime") && !behind) return false;
-        if (readyAt == 0 && !behind) return false;
-        long now = SystemClock.elapsedRealtime();
-        if (now - lastRetryAt > 120000) retries = 0;
-        if (retries >= RETRY_WAIT.length || isFinishing()) return false;
-        long wait = behind ? 0 : RETRY_WAIT[retries];
-        retries++;
-        lastRetryAt = now + wait;
-        say("Koneksi terputus. Menyambungkan ulang (" + retries + "/" + RETRY_WAIT.length + ")…", wait + 3000);
-        App.main.postDelayed(() -> {
-            if (isFinishing() || player == null) return;
-            if (behind) player.seekToDefaultPosition();
-            else player.setMediaItem(mediaItem.build());
-            player.prepare();
-            player.play();
-        }, wait);
-        return true;
-    }
-
     /** A notice for `ms`: a reason (why a download is not started) needs time to be read. */
     void say(String s, long ms) {
         notice.setText(s);
@@ -2371,13 +2274,7 @@ public class PlayerActivity extends Activity {
         }
         int k = e.getKeyCode(), r = e.getRepeatCount();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
-        // The remote's Channel + / - (and Next / Previous, Page up / down): the next channel of this one's category
-        int step = k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_MEDIA_NEXT || k == KeyEvent.KEYCODE_PAGE_UP ? 1
-            : k == KeyEvent.KEYCODE_CHANNEL_DOWN || k == KeyEvent.KEYCODE_MEDIA_PREVIOUS || k == KeyEvent.KEYCODE_PAGE_DOWN ? -1 : 0;
-        if (step != 0 && channelStep(step) != null) {
-            if (down && r == 0) playChannel(channelStep(step));
-            return true;
-        }
+
         if (seek != null && seek.hasFocus()) {
             // On Android TV the timeline itself is a slider: left/right scrub it, up returns to the action buttons.
             if (down) showControls();
@@ -3976,7 +3873,6 @@ public class PlayerActivity extends Activity {
             // Let queued Playing/Progress/Stopped reports finish, then release the worker.
             if (jellyfinReporter != null) jellyfinReporter.shutdown();
         }
-        if (getIntent().hasExtra("mime")) Iptv.saveHealth();
         App.main.removeCallbacks(tick);
         App.main.removeCallbacks(debugTick);
         App.main.removeCallbacks(hideNotice);
