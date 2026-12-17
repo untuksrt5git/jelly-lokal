@@ -21,11 +21,14 @@ final class JellyfinPlayback {
             boolean transcoding = source.optBoolean("SupportsTranscoding", false);
             String directUrl = source.optString("DirectPlayUrl", "");
             String transcodeUrl = source.optString("TranscodingUrl", "");
-            int score = !directUrl.isEmpty() ? 5
-                : !transcodeUrl.isEmpty() ? 4
-                : directStream ? 3
-                : transcoding ? 2
-                : directPlay ? 1 : -1;
+            // Preserve original quality whenever the server says the source can be
+            // played without transcoding. A TranscodingUrl may be present even when
+            // DirectPlay/DirectStream is supported; it must not win merely by existing.
+            int score = !directUrl.isEmpty() ? 6
+                : directPlay ? 5
+                : directStream ? 4
+                : !transcodeUrl.isEmpty() ? 3
+                : transcoding ? 2 : -1;
             if (score > bestScore) {
                 best = source;
                 bestScore = score;
