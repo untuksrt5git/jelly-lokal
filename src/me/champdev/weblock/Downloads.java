@@ -63,6 +63,7 @@ final class Downloads {
 
     static final class Item {
         String id, name, url, headers = "{}", kind = "", status = "queued", error = "", ext = "", out = "", path = "";   // path: where the file is, to show
+        String encryptedUrl, encryptedHeaders;
         long total, done, created;           // total: bytes (an estimate for HLS)
         int segs, segDone;                   // HLS: segments in all / written
         int asegs, aSegDone;                 // HLS with a separate audio playlist: its segments in all / written
@@ -110,6 +111,7 @@ final class Downloads {
     static final List<Item> items = new CopyOnWriteArrayList<>();
     static volatile int version;   // goes up whenever the list or a status changes, so the screen knows to redraw
     private static boolean loaded, ticking;
+    private static boolean legacyQueueMigrationPending;
     private static int saveTick;
     private static final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -138,19 +140,44 @@ final class Downloads {
 
     static synchronized List<Item> list() {
         if (!loaded) {
-            loaded = true;
             try {
-                JSONArray a = new JSONArray(App.prefs.getString("downloads", "[]"));
-                for (int i = 0; i < a.length(); i++) {
-                    JSONObject o = a.getJSONObject(i);
+                JSONArray saved = new JSONArray(App.prefs.getString("downloads", "[]"));
+                ArrayList<Item> restored = new ArrayList<>();
+                boolean legacyPlaintextFound = false;
+                javax.crypto.SecretKey key = null;
+
+                for (int i = 0; i < saved.length(); i++) {
+                    JSONObject o = saved.getJSONObject(i);
                     Item it = new Item();
                     it.id = o.getString("id");
+                    if (it.id == null || !it.id.matches("[A-Za-z0-9_-]{1,48}"))
+                        throw new JSONException("Invalid download queue item identifier");
                     it.name = o.getString("name");
-                    it.url = o.getString("url");
-                    it.headers = o.optString("headers", "{}");
+
+                    boolean hasEncryptedUrl = o.has("urlEnc");
+                    boolean hasEncryptedHeaders = o.has("headersEnc");
+                    if (hasEncryptedUrl || hasEncryptedHeaders) {
+                        if (!hasEncryptedUrl || !hasEncryptedHeaders)
+                            throw new JSONException("Incomplete encrypted download queue entry");
+                        if (key == null) key = DownloadQueueKeyStore.getExisting();
+                        it.encryptedUrl = o.getString("urlEnc");
+                        it.encryptedHeaders = o.getString("headersEnc");
+                        it.url = DownloadQueueCrypto.decrypt(key, it.id, "url", it.encryptedUrl);
+                        it.headers = DownloadQueueCrypto.decrypt(key, it.id, "headers", it.encryptedHeaders);
+                        // Remove any stale legacy fields on the next committed replacement.
+                        legacyPlaintextFound |= o.has("url") || o.has("headers");
+                    } else {
+                        // One-time legacy import. Keep the original JSON intact until the
+                        // complete encrypted replacement has been committed successfully.
+                        it.url = o.getString("url");
+                        it.headers = o.optString("headers", "{}");
+                        legacyPlaintextFound = true;
+                    }
+
                     it.kind = o.optString("kind");
                     it.status = o.optString("status");
-                    it.error = o.optString("error");
+                    // Older exception messages could include signed URL query parameters.
+                    it.error = it.status.equals("failed") ? "Download failed" : "";
                     it.ext = o.optString("ext");
                     it.out = o.optString("out");
                     it.path = o.optString("path");
@@ -172,10 +199,19 @@ final class Downloads {
                     it.scale = o.optInt("scale");
                     it.src = o.optString("src");
                     it.note = o.optString("note");
-                    if (it.active()) it.status = "paused";   // the app was closed under it: it can be resumed, from where it was
-                    items.add(it);
+                    if (it.active()) it.status = "paused";
+                    restored.add(it);
                 }
-            } catch (JSONException ignored) { }
+
+                items.addAll(restored);
+                legacyQueueMigrationPending = legacyPlaintextFound;
+                loaded = true;
+                if (legacyQueueMigrationPending) save();
+            } catch (Exception failure) {
+                // Fail closed: never overwrite a queue that could not be fully parsed or decrypted.
+                Log.w(TAG, "Saved download queue could not be opened (" + failure.getClass().getSimpleName() + ")");
+                loaded = false;
+            }
         }
         return items;
     }
@@ -193,17 +229,42 @@ final class Downloads {
     }
 
     static synchronized void save() {
-        JSONArray a = new JSONArray();
+        if (!loaded) return; // A failed legacy/decryption read must never be replaced with an empty queue.
         try {
+            JSONArray a = new JSONArray();
+            javax.crypto.SecretKey key = null;
             for (Item it : items) {
-                a.put(new JSONObject().put("id", it.id).put("name", it.name).put("url", it.url).put("headers", it.headers).put("kind", it.kind)
-                    .put("status", it.status).put("error", it.error).put("ext", it.ext).put("out", it.out).put("path", it.path).put("total", it.total).put("done", it.done)
-                    .put("created", it.created).put("segs", it.segs).put("segDone", it.segDone).put("asegs", it.asegs).put("aSegDone", it.aSegDone).put("aDone", it.aDone)
+                if (it.encryptedUrl == null || it.encryptedHeaders == null) {
+                    if (key == null) key = DownloadQueueKeyStore.getOrCreate();
+                    if (it.encryptedUrl == null)
+                        it.encryptedUrl = DownloadQueueCrypto.encrypt(key, it.id, "url", it.url);
+                    if (it.encryptedHeaders == null)
+                        it.encryptedHeaders = DownloadQueueCrypto.encrypt(key, it.id, "headers", it.headers);
+                }
+
+                a.put(new JSONObject().put("id", it.id).put("name", it.name)
+                    .put("urlEnc", it.encryptedUrl).put("headersEnc", it.encryptedHeaders).put("kind", it.kind)
+                    .put("status", it.status).put("error", it.error).put("ext", it.ext).put("out", it.out).put("path", it.path)
+                    .put("total", it.total).put("done", it.done).put("created", it.created)
+                    .put("segs", it.segs).put("segDone", it.segDone).put("asegs", it.asegs)
+                    .put("aSegDone", it.aSegDone).put("aDone", it.aDone)
                     .put("from", array(it.from)).put("pos", array(it.pos)).put("to", array(it.to))
-                    .put("sizes", array(it.sizes)).put("pts0", it.pts0).put("sidxAt", it.sidxAt).put("track", it.track).put("scale", it.scale).put("src", it.src).put("note", it.note));
+                    .put("sizes", array(it.sizes)).put("pts0", it.pts0).put("sidxAt", it.sidxAt)
+                    .put("track", it.track).put("scale", it.scale).put("src", it.src).put("note", it.note));
             }
-        } catch (JSONException ignored) { }
-        App.prefs.edit().putString("downloads", a.toString()).apply();
+
+            android.content.SharedPreferences.Editor editor = App.prefs.edit().putString("downloads", a.toString());
+            if (legacyQueueMigrationPending) {
+                // Synchronous atomic replacement: plaintext remains in place if commit fails.
+                if (editor.commit()) legacyQueueMigrationPending = false;
+                else Log.w(TAG, "Encrypted download queue migration could not be committed");
+            } else {
+                editor.apply();
+            }
+        } catch (Exception failure) {
+            // Never fall back to writing plaintext if encryption or serialization fails.
+            Log.w(TAG, "Could not persist encrypted download queue (" + failure.getClass().getSimpleName() + ")");
+        }
     }
 
     static int active() {
@@ -254,7 +315,7 @@ final class Downloads {
         } catch (Refused e) {
             p.error = App.t(e.res);   // live, protected: said at once
         } catch (Exception e) {
-            Log.w(TAG, "plan " + url, e);   // not known: the download itself says what goes wrong
+            Log.w(TAG, "Download plan failed (" + e.getClass().getSimpleName() + ")");
         }
         return p;
     }
@@ -379,7 +440,7 @@ final class Downloads {
             // URL/HTTP exceptions can embed signed query strings; never log their text or stack trace.
             Log.w(TAG, "Download failed (" + it.id + ", " + e.getClass().getSimpleName() + ")");
             it.status = "failed";
-            it.error = e instanceof Refused ? App.t(((Refused) e).res) : String.valueOf(e.getMessage());
+            it.error = e instanceof Refused ? App.t(((Refused) e).res) : "Download failed";
         } finally {
             it.speed = 0;
             it.conns = 0;
@@ -1451,16 +1512,15 @@ final class Downloads {
 
     private static URL checkedDownloadUrl(String value) throws IOException {
         URL u = new URL(value);
-        String scheme = u.getProtocol();
-        if (!("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+        if (!"https".equalsIgnoreCase(u.getProtocol())
                 || u.getHost() == null || u.getHost().isEmpty() || u.getUserInfo() != null
                 || value.length() > 8192)
-            throw new IOException("unsafe download redirect URL");
+            throw new IOException("unsafe download URL");
         return u;
     }
 
-    private static void validateDownloadTarget(URL target) throws IOException {
-        try { DownloadNetworkPolicy.validate(target); }
+    private static java.net.InetAddress[] resolveDownloadTarget(URL target) throws IOException {
+        try { return DownloadNetworkPolicy.resolveAndValidate(target); }
         catch (Exception blocked) { throw new IOException("Blocked unsafe download destination", blocked); }
     }
 
@@ -1472,11 +1532,11 @@ final class Downloads {
     private static HttpURLConnection connect(Item it, String url, long from, long to) throws IOException {
         checkedDownloadUrl(it.url);
         URL current = checkedDownloadUrl(url);
-        validateDownloadTarget(current);
+        java.net.InetAddress[] pinnedAddresses = resolveDownloadTarget(current);
         URL original = current;
         for (int hop = 0; hop <= 5; hop++) {
             String cur = current.toString();
-            HttpURLConnection c = (HttpURLConnection) current.openConnection(java.net.Proxy.NO_PROXY);
+            HttpURLConnection c = new PinnedHttpURLConnection(current, pinnedAddresses);
             c.setConnectTimeout(15000);
             c.setReadTimeout(30000);
             c.setInstanceFollowRedirects(false);
@@ -1513,7 +1573,7 @@ final class Downloads {
                 URL next = checkedDownloadUrl(new URL(current, where).toString());
                 if ("https".equalsIgnoreCase(current.getProtocol()) && "http".equalsIgnoreCase(next.getProtocol()))
                     throw new IOException("blocked HTTPS to HTTP redirect downgrade");
-                validateDownloadTarget(next);
+                pinnedAddresses = resolveDownloadTarget(next);
                 current = next;
                 continue;
             }

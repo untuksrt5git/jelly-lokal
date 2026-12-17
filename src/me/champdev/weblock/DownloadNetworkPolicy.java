@@ -8,6 +8,11 @@ final class DownloadNetworkPolicy {
     private DownloadNetworkPolicy() { }
 
     static URL validate(URL url) throws Exception {
+        resolveAndValidate(url);
+        return url;
+    }
+
+    static InetAddress[] resolveAndValidate(URL url) throws Exception {
         if (url == null || !"https".equalsIgnoreCase(url.getProtocol()))
             throw new SecurityException("Only HTTPS download URLs are allowed");
         if (url.toExternalForm().length() > 8192)
@@ -40,7 +45,7 @@ final class DownloadNetworkPolicy {
         for (InetAddress address : addresses) {
             if (isNonPublic(address)) throw new SecurityException("Local or reserved network destinations are blocked");
         }
-        return url;
+        return addresses.clone();
     }
 
 
