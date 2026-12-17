@@ -57,6 +57,7 @@ public final class JellyfinActivity extends Activity {
     private static String randomMovieCacheJson = "";
     private boolean initialResumePending = true;
     private boolean randomMovieLoading = false;
+    private boolean randomRefreshPending = false;
     private int randomMovieRequestGeneration = 0;
     private LinearLayout randomMovieStrip;
     private TextView randomShuffleButton;
@@ -120,7 +121,8 @@ public final class JellyfinActivity extends Activity {
         }
         if (!isFinishing() && "Movie".equals(libraryType) && searchTerm.isEmpty()
                 && randomMovieStrip != null && randomMovieStrip.isAttachedToWindow()) {
-            refreshRandomMovies();
+            if (randomMovieLoading) randomRefreshPending = true;
+            else refreshRandomMovies();
         }
     }
 
@@ -634,6 +636,8 @@ public final class JellyfinActivity extends Activity {
 
         randomShuffleButton = actionChip("↻ ACAK", 12, cardHi());
         randomShuffleButton.setContentDescription("Acak ulang pilihan film Jellyfin");
+        randomShuffleButton.setFocusable(true);
+        randomShuffleButton.setFocusableInTouchMode(false);
         randomShuffleButton.setOnClickListener(v -> refreshRandomMovies());
         header.addView(randomShuffleButton, new LinearLayout.LayoutParams(-2, dp(36)));
         parent.addView(header);
@@ -699,9 +703,17 @@ public final class JellyfinActivity extends Activity {
                 runOnUiThread(() -> {
                     if (generation != randomMovieRequestGeneration) return;
                     randomMovieLoading = false;
-                    if (isFinishing() || !cacheKey.equals(server + "\n" + userId)
-                            || !"Movie".equals(libraryType) || randomMovieStrip == null) {
+                    boolean refreshAgain = randomRefreshPending
+                        || !cacheKey.equals(server + "\n" + userId);
+                    randomRefreshPending = false;
+                    if (isFinishing() || !"Movie".equals(libraryType) || randomMovieStrip == null) {
                         restoreRandomShuffleButton();
+                        return;
+                    }
+                    if (!cacheKey.equals(server + "\n" + userId)) {
+                        restoreRandomShuffleButton();
+                        if (randomMovieStrip.isAttachedToWindow())
+                            randomMovieStrip.post(this::refreshRandomMovies);
                         return;
                     }
                     synchronized (RANDOM_MOVIE_CACHE_LOCK) {
@@ -710,14 +722,21 @@ public final class JellyfinActivity extends Activity {
                     }
                     populateRandomMovieStrip(result);
                     restoreRandomShuffleButton();
+                    if (refreshAgain && randomMovieStrip.isAttachedToWindow())
+                        randomMovieStrip.post(this::refreshRandomMovies);
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     if (generation != randomMovieRequestGeneration) return;
                     randomMovieLoading = false;
+                    boolean refreshAgain = randomRefreshPending;
+                    randomRefreshPending = false;
                     restoreRandomShuffleButton();
                     if (randomMovieStrip != null && randomMovieStrip.getChildCount() == 0)
                         showRandomMovieMessage("Gagal memuat film acak. Tekan ACAK untuk mencoba lagi.");
+                    if (refreshAgain && !isFinishing() && "Movie".equals(libraryType)
+                            && randomMovieStrip != null && randomMovieStrip.isAttachedToWindow())
+                        randomMovieStrip.post(this::refreshRandomMovies);
                 });
             }
         });
@@ -754,6 +773,9 @@ public final class JellyfinActivity extends Activity {
             caption.setMaxLines(2);
             caption.setWidth(shelfPosterWidth);
             card.addView(caption);
+            card.setFocusable(true);
+            card.setFocusableInTouchMode(false);
+            card.setClickable(true);
             card.setOnClickListener(v -> openItemDetail(id, name));
             randomMovieStrip.addView(card);
 
@@ -950,6 +972,7 @@ public final class JellyfinActivity extends Activity {
         // Ignore any queued poster/UI callbacks from this Activity after rotation or exit.
         requestGeneration++; detailGeneration++; posterGeneration++; randomMovieRequestGeneration++;
         randomMovieLoading = false;
+        randomRefreshPending = false;
         randomMovieStrip = null;
         randomShuffleButton = null;
         super.onDestroy();
