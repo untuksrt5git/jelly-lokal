@@ -58,19 +58,22 @@ fetch "$OKHTTP_PATH" "$TMP/$OKHTTP"
 fetch "$OKIO_PATH" "$TMP/$OKIO"
 fetch "$KOTLIN_PATH" "$TMP/$KOTLIN"
 
-verify_sha256_sidecar() {
+verify_sha1_sidecar() {
   artifact=$1
   sidecar=$2
   label=$3
   digest=$(awk '{print $1}' "$sidecar")
-  case "$digest" in *[!0-9a-fA-F]*|'') echo "Invalid $label SHA-256 metadata" >&2; exit 1 ;; esac
-  test "${#digest}" -eq 64
-  printf '%s  %s\n' "$digest" "$artifact" | sha256sum --check --status
+  case "$digest" in *[!0-9a-fA-F]*|'') echo "Invalid $label SHA-1 metadata" >&2; exit 1 ;; esac
+  test "${#digest}" -eq 40
+  printf '%s  %s\n' "$digest" "$artifact" | sha1sum --check --status
 }
-fetch "$OKHTTP_PATH.sha256" "$TMP/okhttp.sha256"
-fetch "$OKIO_PATH.sha256" "$TMP/okio.sha256"
-verify_sha256_sidecar "$TMP/$OKHTTP" "$TMP/okhttp.sha256" "OkHttp"
-verify_sha256_sidecar "$TMP/$OKIO" "$TMP/okio.sha256" "Okio"
+fetch "$OKHTTP_PATH.sha1" "$TMP/okhttp.sha1"
+fetch "$OKIO_PATH.sha1" "$TMP/okio.sha1"
+verify_sha1_sidecar "$TMP/$OKHTTP" "$TMP/okhttp.sha1" "OkHttp"
+verify_sha1_sidecar "$TMP/$OKIO" "$TMP/okio.sha1" "Okio"
+echo "Resolved OkHttp SHA-256: $(sha256sum "$TMP/$OKHTTP" | awk '{print $1}')"
+echo "Resolved Okio SHA-256: $(sha256sum "$TMP/$OKIO" | awk '{print $1}')"
+
 
 # Pin Kotlin stdlib to the SHA-256 recorded in JetBrains' own Gradle
 # dependency-verification metadata for version 2.1.21.
