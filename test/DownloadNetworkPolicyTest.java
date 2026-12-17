@@ -2,12 +2,12 @@ package me.champdev.weblock;
 
 import java.net.URL;
 
-public final class NuvioNetworkGuardTest {
+public final class DownloadNetworkPolicyTest {
     private static int failures;
 
     private static void blocked(String name, String value) throws Exception {
         try {
-            NuvioNetworkGuard.validate(new URL(value));
+            DownloadNetworkPolicy.validate(new URL(value));
             failures++;
             System.out.println("FAIL " + name + ": destination was allowed");
         } catch (SecurityException expected) {
@@ -17,7 +17,7 @@ public final class NuvioNetworkGuardTest {
 
     private static void allowed(String name, String value) throws Exception {
         try {
-            NuvioNetworkGuard.validate(new URL(value));
+            DownloadNetworkPolicy.validate(new URL(value));
             System.out.println("ok " + name);
         } catch (Exception error) {
             failures++;

@@ -3,9 +3,9 @@ package me.champdev.weblock;
 import java.net.InetAddress;
 import java.net.URL;
 
-/** Blocks scraper/repository requests to loopback, private, link-local and reserved destinations. */
-final class NuvioNetworkGuard {
-    private NuvioNetworkGuard() { }
+/** Blocks unsafe download destinations to loopback, private, link-local and reserved destinations. */
+final class DownloadNetworkPolicy {
+    private DownloadNetworkPolicy() { }
 
     static URL validate(URL url) throws Exception {
         if (url == null || (!"http".equalsIgnoreCase(url.getProtocol())

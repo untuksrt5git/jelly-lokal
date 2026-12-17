@@ -1459,7 +1459,7 @@ final class Downloads {
     }
 
     private static void validateDownloadTarget(URL target) throws IOException {
-        try { NuvioNetworkGuard.validate(target); }
+        try { DownloadNetworkPolicy.validate(target); }
         catch (Exception blocked) { throw new IOException("Blocked unsafe download destination", blocked); }
     }
 
