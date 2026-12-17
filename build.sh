@@ -20,7 +20,14 @@ mkdir -p build/jelly-assets
 cp assets/NotoSansSinhala-Regular.ttf build/jelly-assets/
 
 # Release key, created once. Back up release.jks + release.pass: updates need the same key.
-if [ ! -f release.jks ]; then
+# Never replace a lone keystore/password file: it may be the only surviving part
+# of the signing identity and must be recovered instead of silently rotated.
+if [ -e release.jks ] || [ -e release.pass ]; then
+  if [ ! -s release.jks ] || [ ! -s release.pass ]; then
+    echo "ERROR: incomplete signing key pair; restore both release.jks and release.pass before building." >&2
+    exit 1
+  fi
+else
   (umask 077; openssl rand -hex 24 > release.pass)
   keytool -genkeypair -keystore release.jks -storetype PKCS12 -alias weblock -keyalg RSA -keysize 4096 \
     -validity 10000 -dname "CN=WebLock" -storepass "$(cat release.pass)" >/dev/null
