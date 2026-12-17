@@ -323,7 +323,7 @@ public class PlayerActivity extends Activity {
                             JSONObject item = picks.get(i);
                             String id = item.optString("Id");
                             String name = item.optString("Name");
-                            String image = host + "/Items/" + Uri.encode(id) + "/Images/Primary?maxWidth=240&api_key=" + Uri.encode(auth);
+                            String image = host + "/Items/" + Uri.encode(id) + "/Images/Primary?maxWidth=240";
                             return new String[]{name, image};
                         },
                         i -> playJellyfinItem(host, auth, user, picks.get(i)),
