@@ -3067,7 +3067,7 @@ public class PlayerActivity extends Activity {
     /** A page's movie, series or anime (not a live channel, not an IPTV stream, not something already on the device). */
     boolean canDownload() {
         String url = String.valueOf(getIntent().getStringExtra("url"));
-        return player != null && !player.isCurrentMediaItemLive() && !getIntent().hasExtra("mime") && url.matches("(?i)https?://.*");
+        return player != null && !getIntent().hasExtra("jellyfinItemId") && !player.isCurrentMediaItemLive() && !getIntent().hasExtra("mime") && url.matches("(?i)https?://.*");
     }
 
     /** The file name: "Movie (2024)", or "Show - S01E02 - Episode title" when the episode is known. */
