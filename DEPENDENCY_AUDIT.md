@@ -55,3 +55,12 @@ The active player and Jellyfin library no longer call utility methods on the leg
 - IPTV category naming is owned by Iptv.groupName; the legacy Home method remains only as a delegating compatibility wrapper.
 - Home.java retains thin wrappers/aliases for its legacy code while sharing the same bounded bitmap cache.
 - The new artwork loader uses the configured Jellyfin origin, X-Emby-Token, no credential redirects, an 8 MB cap, and the existing sampling/RGB_565 policy.
+
+## Jellyfin playback-session extraction — phase 3
+
+The Playing / Progress / Stopped session-report lifecycle has been moved from PlayerActivity into JellyfinPlaybackReporter.java.
+
+- The reporter owns the serialized single-thread queue and its start/pending/stopped state.
+- PlayerActivity supplies the current Media3 player position and selected Jellyfin audio/subtitle indices, and reads reporter state through small accessors for retry/UI decisions.
+- Requests retain the configured-origin network policy, X-Emby token and MediaBrowser authorization headers, disabled redirects, bounded error-body reads, and queue ordering.
+- Player controls, seek/gesture implementation, Media3 track selection and subtitle UI remain in PlayerActivity and are not changed by this extraction.

@@ -134,15 +134,13 @@ public class PlayerActivity extends Activity {
     private float shownFps;
 
     long startedAt;   // where this video was resumed (0: from the start)
-    volatile boolean jellyfinStarted, jellyfinStartPending, jellyfinStopped;
-    long jellyfinLastStartAttemptMs;
+    JellyfinPlaybackReporter jellyfinReporter;
     boolean jellyfinResumePending;
     long jellyfinResumeTargetMs;
     int jellyfinAudioStreamIndex = -1, jellyfinSubtitleStreamIndex = -1;
     org.json.JSONArray jellyfinStreams = new org.json.JSONArray();
     boolean jellyfinAudioDefaultApplied, jellyfinSubtitleDefaultApplied;
     boolean jellyfinAudioManuallySelected, jellyfinSubtitleManuallySelected;
-    final java.util.concurrent.ExecutorService jellyfinReportQueue = java.util.concurrent.Executors.newSingleThreadExecutor();
     int saveTicks;
     final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -151,8 +149,8 @@ public class PlayerActivity extends Activity {
             if (++saveTicks >= 10) { saveTicks = 0; if (player != null && player.isPlaying()) savePosition(); }   // every 5 s: persist progress while playing
             // Retry session registration after transient network/server errors; do not spam the server.
             if (player != null && player.getPlaybackState() == Player.STATE_READY && player.isPlaying()
-                && getIntent().hasExtra("jellyfinItemId") && !jellyfinStarted && !jellyfinStartPending
-                && SystemClock.elapsedRealtime() - jellyfinLastStartAttemptMs >= 10000L) reportJellyfin("Playing");
+                && getIntent().hasExtra("jellyfinItemId") && !jellyfinSessionStarted() && !jellyfinSessionPending()
+                && SystemClock.elapsedRealtime() - jellyfinSessionLastStartAttemptMs() >= 10000L) reportJellyfin("Playing");
             if (Math.round(measuredFps) != Math.round(shownFps)) { shownFps = measuredFps; refreshChips(); }
             App.main.postDelayed(this, 500);
         }
@@ -1793,7 +1791,7 @@ public class PlayerActivity extends Activity {
                     jellyfinResumePending = false;
                     say(App.t(R.string.player_resumed_at, clock(jellyfinResumeTargetMs)));
                 }
-                if (s == Player.STATE_READY && getIntent().hasExtra("jellyfinItemId") && !jellyfinStarted) reportJellyfin("Playing");
+                if (s == Player.STATE_READY && getIntent().hasExtra("jellyfinItemId") && !jellyfinSessionStarted()) reportJellyfin("Playing");
                 spinner.setVisibility(s == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
                 if (s == Player.STATE_READY && getIntent().hasExtra("mime")) Iptv.played(channel());
                 if (s == Player.STATE_READY && !scrobbled && player.getPlayWhenReady()) { scrobbled = true; scrobble("start"); }
@@ -1810,7 +1808,7 @@ public class PlayerActivity extends Activity {
             // Play and pause by the user (not buffering) go to Simkl; leaving the player sends the stop
             @Override public void onPlayWhenReadyChanged(boolean play, int reason) {
                 if (scrobbled && !isFinishing()) scrobble(play ? "start" : "pause");
-                if (getIntent().hasExtra("jellyfinItemId") && jellyfinStarted && !isFinishing())
+                if (getIntent().hasExtra("jellyfinItemId") && jellyfinSessionStarted() && !isFinishing())
                     reportJellyfin("Progress");
             }
 
@@ -1850,14 +1848,14 @@ public class PlayerActivity extends Activity {
                 if (getIntent().hasExtra("jellyfinItemId")) {
                     applyJellyfinDefaultTracks();
                     syncJellyfinTrackIndexes();
-                    if (jellyfinStarted && !isFinishing()) reportJellyfin("Progress");
+                    if (jellyfinSessionStarted() && !isFinishing()) reportJellyfin("Progress");
                 }
             }
 
             // A seek can happen while paused, when the periodic playing-only progress tick is idle.
             // Report the new position immediately so Jellyfin Resume is not left at the pre-seek time.
             @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason) {
-                if (getIntent().hasExtra("jellyfinItemId") && jellyfinStarted && !isFinishing())
+                if (getIntent().hasExtra("jellyfinItemId") && jellyfinSessionStarted() && !isFinishing())
                     reportJellyfin("Progress");
             }
 
@@ -3884,94 +3882,22 @@ public class PlayerActivity extends Activity {
         }
     }
 
-    /** Sends native-player playback events to Jellyfin so Resume/Played history stays server-side. */
+    boolean jellyfinSessionStarted() {
+        return jellyfinReporter != null && jellyfinReporter.isStarted();
+    }
+
+    boolean jellyfinSessionPending() {
+        return jellyfinReporter != null && jellyfinReporter.isStartPending();
+    }
+
+    long jellyfinSessionLastStartAttemptMs() {
+        return jellyfinReporter == null ? 0L : jellyfinReporter.lastStartAttemptMs();
+    }
+
+    /** Delegates Jellyfin session reporting; the reporter owns its serialized network queue. */
     void reportJellyfin(String event) {
-        Intent in = getIntent();
-        String host = in.getStringExtra("jellyfinServer");
-        String itemId = in.getStringExtra("jellyfinItemId");
-        String authToken = SecretStore.get(this, "jellyfin_token");
-        if (host == null || itemId == null || authToken == null || authToken.isEmpty() || jellyfinStopped) return;
-        if (event.equals("Playing")) {
-            if (jellyfinStarted || jellyfinStartPending) return;
-            long now = SystemClock.elapsedRealtime();
-            if (jellyfinLastStartAttemptMs > 0 && now - jellyfinLastStartAttemptMs < 10000L) return;
-            jellyfinLastStartAttemptMs = now;
-            jellyfinStartPending = true;
-        }
-        // If Playing is still in flight, queue Progress behind it rather than dropping the final position.
-        if (event.equals("Progress") && !jellyfinStarted && !jellyfinStartPending) return;
-        if (event.equals("Stopped")) jellyfinStopped = true;
-        final String endpoint = event.equals("Playing") ? "/Sessions/Playing"
-            : event.equals("Stopped") ? "/Sessions/Playing/Stopped" : "/Sessions/Playing/Progress";
-        final long positionTicks = player == null ? 0 : Math.max(0, player.getCurrentPosition()) * 10000L;
-        final long durationTicks = player == null || player.getDuration() == C.TIME_UNSET ? 0 : Math.max(0, player.getDuration()) * 10000L;
-        final String mediaSourceId = in.getStringExtra("jellyfinMediaSourceId");
-        final String playSessionId = in.getStringExtra("jellyfinPlaySessionId");
-        final String userId = in.getStringExtra("jellyfinUserId");
-        final boolean paused = player == null || !player.getPlayWhenReady();
-        jellyfinReportQueue.execute(() -> {
-            HttpURLConnection connection = null;
-            try {
-                // The single-thread queue guarantees Playing completes before queued Progress/Stopped.
-                // Do not send session events if the initial Playing request failed.
-                if (!event.equals("Playing") && !jellyfinStarted) return;
-                String playMethod = in.getStringExtra("jellyfinPlayMethod");
-                if (playMethod == null || playMethod.isEmpty()) playMethod = "DirectPlay";
-                JSONObject body = new JSONObject().put("ItemId", itemId)
-                    .put("PositionTicks", positionTicks).put("PlayMethod", playMethod)
-                    .put("IsPaused", paused).put("IsMuted", false).put("CanSeek", true);
-                // Explicit Off is JSON null; an unresolved local track is omitted, never misreported as Off.
-                if (jellyfinAudioStreamIndex >= 0) body.put("AudioStreamIndex", jellyfinAudioStreamIndex);
-                else if (jellyfinAudioStreamIndex == -1) body.put("AudioStreamIndex", org.json.JSONObject.NULL);
-                if (jellyfinSubtitleStreamIndex >= 0) body.put("SubtitleStreamIndex", jellyfinSubtitleStreamIndex);
-                else if (jellyfinSubtitleStreamIndex == -1) body.put("SubtitleStreamIndex", org.json.JSONObject.NULL);
-                if (event.equals("Playing")) body.put("RepeatMode", "RepeatNone").put("PlaybackOrder", "Default");
-                if (event.equals("Stopped")) body.put("Failed", false);
-                if (mediaSourceId != null && !mediaSourceId.isEmpty()) body.put("MediaSourceId", mediaSourceId);
-                if (playSessionId != null && !playSessionId.isEmpty()) body.put("PlaySessionId", playSessionId);
-                if (durationTicks > 0) body.put("RunTimeTicks", durationTicks);
-                java.net.URL reportUrl = new java.net.URL(host + endpoint);
-                JellyfinNetworkPolicy.validate(this, reportUrl);
-                connection = (HttpURLConnection) JellyfinNetworkPolicy.openConnection(this, reportUrl);
-                // Session reports carry the account token; never replay it across redirects.
-                connection.setInstanceFollowRedirects(false);
-                connection.setRequestMethod("POST");
-                connection.setConnectTimeout(7000);
-                connection.setReadTimeout(7000);
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/json");
-                connection.setRequestProperty("Accept", "application/json");
-                connection.setRequestProperty("X-Emby-Token", authToken);
-                connection.setRequestProperty("X-Emby-Authorization", "MediaBrowser Client=\"Jelly Lokal\", Device=\"Android\", DeviceId=\"JellyLokal-Jellyfin-Android\", Version=\"1.0\", Token=\"" + authToken + "\"");
-                connection.setRequestProperty("Authorization", "MediaBrowser Client=\"Jelly Lokal\", Device=\"Android\", DeviceId=\"JellyLokal-Jellyfin-Android\", Version=\"1.0\", Token=\"" + authToken + "\"");
-                try (java.io.OutputStream output = connection.getOutputStream()) {
-                    output.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                }
-                int response = connection.getResponseCode();
-                if (response >= 200 && response < 300 && event.equals("Playing")) {
-                    jellyfinStarted = true;
-                    jellyfinStartPending = false;
-                }
-                if (response < 200 || response >= 300) {
-                    String detail = "";
-                    java.io.InputStream errorStream = connection.getErrorStream();
-                    if (errorStream != null) {
-                        java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
-                        byte[] chunk = new byte[512]; int count, total = 0;
-                        while ((count = errorStream.read(chunk)) != -1 && total < 1024) { int keep = Math.min(count, 1024 - total); buffer.write(chunk, 0, keep); total += keep; }
-                        detail = new String(buffer.toByteArray(), java.nio.charset.StandardCharsets.UTF_8); errorStream.close();
-                    }
-                    Log.w(TAG, "Jellyfin " + event + " HTTP " + response);
-                    if (event.equals("Playing")) jellyfinStartPending = false;
-                }
-            } catch (Exception error) {
-                if (event.equals("Playing")) jellyfinStartPending = false;
-                Log.w(TAG, "Jellyfin " + event + " report failed (" + error.getClass().getSimpleName() + ")");
-            } finally {
-                if (connection != null) connection.disconnect();
-                if (event.equals("Stopped")) jellyfinReportQueue.shutdown();
-            }
-        });
+        if (jellyfinReporter == null) jellyfinReporter = new JellyfinPlaybackReporter(this);
+        jellyfinReporter.report(event, player, jellyfinAudioStreamIndex, jellyfinSubtitleStreamIndex);
     }
 
     // ---- Simkl, PunchPlay, Trakt, AniList, MyAnimeList ----
@@ -4164,7 +4090,7 @@ public class PlayerActivity extends Activity {
         if (getIntent().hasExtra("jellyfinItemId")) {
             reportJellyfin("Stopped");
             // Let queued Playing/Progress/Stopped reports finish, then release the worker.
-            jellyfinReportQueue.shutdown();
+            if (jellyfinReporter != null) jellyfinReporter.shutdown();
         }
         if (getIntent().hasExtra("mime")) Iptv.saveHealth();
         App.main.removeCallbacks(tick);
