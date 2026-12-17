@@ -1007,8 +1007,9 @@ public class PlayerActivity extends Activity {
         root.setOnClickListener(v -> { if (panel != null) closePanel(); else if (controls.getVisibility() == View.VISIBLE) hideControls(); else showControls(); });
         root.setOnTouchListener(this::swipe);
         setContentView(root);
-        root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        // The player root is the single owner of immersive flags. Do not let the
+        // decor view independently overwrite them when focus returns after rotation.
+        applyFullscreenSystemUi();
     }
 
     // ---- swipe: up/down on the left half = brightness, on the right half = volume ----
@@ -2198,13 +2199,16 @@ public class PlayerActivity extends Activity {
     }
 
     void applyFullscreenSystemUi() {
-        final int baseFlags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        final int flags = View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
             | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-        final int immersiveFlags = View.SYSTEM_UI_FLAG_FULLSCREEN
-            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
-        getWindow().getDecorView().setSystemUiVisibility(baseFlags | (fullscreenMode ? immersiveFlags : 0));
+        // Match StreamHub: keep the video surface immersive in both orientations.
+        // Applying the flags to decor and root separately allowed focus/rotation
+        // callbacks to race and leave the overlay controls outside the visible area.
+        if (playerRoot != null) playerRoot.setSystemUiVisibility(flags);
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
