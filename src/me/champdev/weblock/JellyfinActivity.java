@@ -411,9 +411,10 @@ public final class JellyfinActivity extends Activity {
                     + "). Update the saved server address to its final HTTPS/HTTP URL.");
             }
             if (code < 200 || code >= 300) {
-                String detail = response.isEmpty() ? "" : ": " + response.substring(0, Math.min(180, response.length()));
+                // Do not surface server-controlled response bodies: they may echo credentials,
+                // session metadata, or attacker-controlled markup into logs and dialogs.
                 if (code == 401 || code == 403) throw new Exception("HTTP " + code + " — session rejected; sign in again");
-                throw new Exception("HTTP " + code + detail);
+                throw new Exception("Jellyfin request failed (HTTP " + code + ")");
             }
             return response.isEmpty() ? new JSONObject() : new JSONObject(response);
         } finally {
