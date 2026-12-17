@@ -45,6 +45,7 @@ public final class JellyfinActivity extends Activity {
     ScrollView libraryScroll;
     boolean pageLoading = false, spinnerReady = false, controlsExpanded = false;
     volatile int requestGeneration = 0;
+    volatile int posterGeneration = 0;
     final String deviceId = "JellyLokal-Jellyfin-Android";
 
     @Override protected void onCreate(Bundle state) {
@@ -497,7 +498,7 @@ public final class JellyfinActivity extends Activity {
 
     void loadLibrary() {
         if (token.isEmpty() || userId.isEmpty()) { connectionDialog(); return; }
-        requestGeneration++; startIndex = 0; totalItems = 0; pageLoading = false; list.removeAllViews(); posterRow = null; loadMoreButton = null;
+        requestGeneration++; posterGeneration++; startIndex = 0; totalItems = 0; pageLoading = false; list.removeAllViews(); posterRow = null; loadMoreButton = null;
         if (searchBox != null) searchBox.setHint("Search " + (libraryType.equals("Movie") ? "movies" : "series") + "…");
         status.setText("Loading Jellyfin " + libraryType + " library…");
         if (searchTerm.isEmpty()) loadHighlights();
@@ -607,7 +608,7 @@ public final class JellyfinActivity extends Activity {
     }
 
     void addPoster(String itemId, String title, String year, Runnable action) {
-        final int generation = requestGeneration;
+        final int generation = posterGeneration;
         if (posterRow == null || posterRow.getChildCount() >= posterColumns) { posterRow = new LinearLayout(this); posterRow.setOrientation(LinearLayout.HORIZONTAL); LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2); rowLp.bottomMargin = dp(8); list.addView(posterRow, rowLp); }
         LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setGravity(Gravity.CENTER_HORIZONTAL); card.setPadding(dp(4), dp(4), dp(4), dp(6)); card.setBackground(Home.rounded(cardColor(), dp(10))); card.setClickable(true); card.setFocusable(true); card.setOnClickListener(v -> action.run());
         ImageView poster = new ImageView(this); poster.setScaleType(ImageView.ScaleType.CENTER_CROP); poster.setBackground(Home.rounded(cardHi(), dp(8))); poster.setAdjustViewBounds(false); int screenWidth = getResources().getDisplayMetrics().widthPixels; int availableWidth = landscapePhone() || App.tv ? Math.min(screenWidth - dp(48), dp(1200)) : screenWidth - dp(20);
@@ -615,11 +616,11 @@ public final class JellyfinActivity extends Activity {
         TextView label = text(title + (year.isEmpty() ? "" : "\n" + year), App.tv ? 13 : 11); label.setGravity(Gravity.CENTER); label.setMaxLines(2); label.setPadding(dp(2), dp(5), dp(2), dp(2)); card.addView(label, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(0, -2, 1); cardLp.setMargins(dp(3), 0, dp(3), 0); posterRow.addView(card, cardLp);
         App.io.execute(() -> {
-            if (generation != requestGeneration) return;
+            if (generation != posterGeneration) return;
             try {
                 android.graphics.Bitmap bitmap = loadPrimaryImage(itemId, 360);
                 if (bitmap != null) runOnUiThread(() -> {
-                    if (generation == requestGeneration && !isFinishing()) poster.setImageBitmap(bitmap);
+                    if (generation == posterGeneration && !isFinishing()) poster.setImageBitmap(bitmap);
                     else bitmap.recycle();
                 });
             } catch (Exception ignored) { }
@@ -627,6 +628,7 @@ public final class JellyfinActivity extends Activity {
     }
 
     void loadSeasons(String seriesId, String seriesName) {
+        posterGeneration++;
         final int generation = ++requestGeneration;
         status.setText("Loading seasons…"); list.removeAllViews();
         App.io.execute(() -> {
@@ -648,6 +650,7 @@ public final class JellyfinActivity extends Activity {
     }
 
     void loadEpisodes(String seriesId, String seasonId, String seriesName) {
+        posterGeneration++;
         final int generation = ++requestGeneration;
         status.setText("Loading episodes…"); list.removeAllViews();
         App.io.execute(() -> {
@@ -670,6 +673,7 @@ public final class JellyfinActivity extends Activity {
     }
 
     void play(String itemId, String title) {
+        posterGeneration++;
         final int generation = ++requestGeneration;
         status.setText("Preparing playback…");
         App.io.execute(() -> {
