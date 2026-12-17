@@ -50,3 +50,4 @@ jobs:
           git add -A
           git commit -m "Rebuild Jelly Lokal from StreamHub player foundation"
           git push origin HEAD:rebuild/streamhub-player
+
