@@ -882,6 +882,7 @@ public class PlayerActivity extends Activity {
     long seekStartMs, seekTargetMs;
     boolean scrubbing;
     boolean tapMoved;
+    long movedGestureDownTime = -1L;
     int swipeKind;   // 0 undecided, 1 brightness, 2 volume, 3 horizontal seek, -1 not a vertical swipe
     /** Settings, Player: swiping up and down on the picture changes the brightness (left half) and the volume (right half). On unless turned off. */
     static boolean swipeOn() {
@@ -944,20 +945,23 @@ public class PlayerActivity extends Activity {
         if (taps == null) taps = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { tapMoved = false; return true; }
 
-            // Once GestureDetector classifies movement as scrolling, it can never become a HUD tap.
+            // Keep the down-time of the exact sequence that moved. Single-tap confirmation
+            // is delayed, so a later DOWN must not clear the drag's movement state.
             @Override public boolean onScroll(MotionEvent first, MotionEvent current, float distanceX, float distanceY) {
                 tapMoved = true;
+                movedGestureDownTime = first.getDownTime();
                 return true;
             }
 
             @Override public boolean onFling(MotionEvent first, MotionEvent last, float velocityX, float velocityY) {
                 tapMoved = true;
+                movedGestureDownTime = first.getDownTime();
                 return true;
             }
 
-            // A confirmed single tap toggles the HUD. Movement is explicitly excluded.
+            // A confirmed single tap toggles the HUD only for the same sequence that never moved.
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
-                if (inPip || tapMoved) return false;
+                if (inPip || movedGestureDownTime == e.getDownTime()) return false;
                 if (panel != null) closePanel();
                 else if (controls.getVisibility() == View.VISIBLE) hideControls();
                 else showControls();
@@ -1000,8 +1004,9 @@ public class PlayerActivity extends Activity {
                 if (swipeKind == 0) {
                     float slop = Math.max(dp(14), android.view.ViewConfiguration.get(this).getScaledTouchSlop());
                     if (Math.abs(dx) <= slop && Math.abs(dy) <= slop) return false;
-                    // Any intentional movement disqualifies this touch sequence from toggling the HUD.
+                    // Persist this sequence identity until its delayed tap confirmation has passed.
                     tapMoved = true;
+                    movedGestureDownTime = ev.getDownTime();
                     if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
                         if (downX < dp(28) || downX > v.getWidth() - dp(28)
                             || player == null || player.isCurrentMediaItemLive()
