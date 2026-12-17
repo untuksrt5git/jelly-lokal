@@ -9,7 +9,7 @@ public final class JellyfinHeaderPolicyTest {
         no(JellyfinHeaderPolicy.allow("Cookie", "sid=secret"));
         no(JellyfinHeaderPolicy.allow("Authorization", "Bearer secret"));
         no(JellyfinHeaderPolicy.allow("X-Emby-Token", "secret"));
-        no(JellyfinHeaderPolicy.allow("X-Test", "ok\\r\\nHost: evil.example"));
+        no(JellyfinHeaderPolicy.allow("X-Test", "ok\r\nHost: evil.example"));
         no(JellyfinHeaderPolicy.allow("X-Test", repeat('a', 8193)));
         System.out.println("all Jellyfin header policy tests pass");
     }
