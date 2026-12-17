@@ -705,7 +705,7 @@ public class PlayerActivity extends Activity {
         epLine.setVisibility(View.GONE);
         titles.addView(epLine);
         top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
-        if (!App.tv) {   // a TV has More, Home
+        if (!App.tv && !getIntent().hasExtra("jellyfinItemId")) {   // Jellyfin playback returns to its own library, never to StreamHub Home
             ImageView house = circle(R.drawable.ic_p_home, 40, () -> Home.goHome(this));
             top.addView(house);
         }
