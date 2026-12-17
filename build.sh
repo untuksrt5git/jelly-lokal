@@ -75,7 +75,7 @@ if [ -n "$DEBUG_TV" ]; then # a real device: the normal TV build with web inspec
   pack tv build/AndroidManifest-debug.xml JellyLokal-TV-debug.apk
   exit 0
 fi
-rm -f JellyLokal\**.apk
+rm -f JellyLokal\**.apk Jelly-Lokal-v*.zip Jelly-Lokal-v*-SHA256SUMS.txt
 pack tv AndroidManifest.xml  JellyLokal-TV-v$VERSION_NAME.apk
 pack android build/AndroidManifest-android.xml JellyLokal-Android-v$VERSION_NAME.apk
 # A single clearly named package contains both device variants and their SHA-256 manifest.
