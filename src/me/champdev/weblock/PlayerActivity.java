@@ -2377,7 +2377,7 @@ public class PlayerActivity extends Activity {
         centerScrubbing = false;
         pinching = false;
         if (clickedView != null) clickedView.setPressed(false);
-        if (root != null) root.requestDisallowInterceptTouchEvent(false);
+        if (playerRoot != null) playerRoot.requestDisallowInterceptTouchEvent(false);
     }
 
     // Kept as a descriptive alias for the zoom entry points.
