@@ -97,6 +97,7 @@ public class PlayerActivity extends Activity {
     LinearLayout chipRow;
     LinearLayout speedQuickRail;
     final float[] QUICK_SPEEDS = {1f, 1.5f, 2f, 3f};
+    boolean fullscreenMode;
     final List<LinearLayout> chips = new ArrayList<>();
     LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipAudio, chipSubs, chipDownload, chipMore;
     Catalog.Title seriesInfo;   // the series playing, with its episodes (for Episodes and Next)
@@ -786,8 +787,7 @@ public class PlayerActivity extends Activity {
         chipDownload = chip(R.drawable.ic_download, this::confirmDownload);
         chipMore = chip(R.drawable.ic_p_tune, this::more);
         chipCast = chip(R.drawable.ic_p_cast, () -> { if (casting != null) openRemote(); else pickTv(); });
-        chipRotate = chip(R.drawable.ic_p_fullscreen, () -> setRequestedOrientation(landscape()
-            ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE));
+        chipRotate = chip(R.drawable.ic_p_fullscreen, this::toggleFullscreen);
         bar.addView(chipRow, new LinearLayout.LayoutParams(-1, -2));
         overlay.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
@@ -2105,6 +2105,33 @@ public class PlayerActivity extends Activity {
 
     boolean landscape() {
         return getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    /** Fullscreen is a real immersive toggle, not only an orientation change. */
+    void toggleFullscreen() {
+        fullscreenMode = !fullscreenMode;
+        if (!App.tv) {
+            setRequestedOrientation(fullscreenMode
+                ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
+        }
+        applyFullscreenSystemUi();
+        showControls();
+    }
+
+    void applyFullscreenSystemUi() {
+        final int baseFlags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        final int immersiveFlags = View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+        getWindow().getDecorView().setSystemUiVisibility(baseFlags | (fullscreenMode ? immersiveFlags : 0));
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && fullscreenMode) applyFullscreenSystemUi();
     }
 
     // Phone turned (or the Full screen button): the button row gets the new width, the picture refits through the layout listener
