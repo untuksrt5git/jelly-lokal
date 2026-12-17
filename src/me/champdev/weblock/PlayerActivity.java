@@ -433,165 +433,94 @@ public class PlayerActivity extends Activity {
      * `kind`: 0 = wide tiles with a logo, 1 = upright posters, 2 = wide pictures. The buttons move up and sit above it. Left/Right move, OK picks, Back or a tap outside closes. `current` is marked.
      */
     void shelf(String title, int n, int kind, java.util.function.IntFunction<String[]> item, java.util.function.IntConsumer pick, int current) {
-        if (controls == null || !(controls.getParent() instanceof FrameLayout) || item == null) return;
         boolean posters = kind == 1;
         FrameLayout root = (FrameLayout) controls.getParent();
-
-        if (panel != null) {
-            android.view.ViewParent oldParent = panel.getParent();
-            if (oldParent instanceof android.view.ViewGroup) {
-                ((android.view.ViewGroup) oldParent).removeView(panel);
-            }
-            panel = null;
-        }
-        if (bottomBar != null) bottomBar.setTranslationY(0f);
-
+        if (panel != null) root.removeView(panel);
+        // The title and the buttons (Previous, Next...) stay on screen: they move up and the strip takes the bottom edge
         showControls();
         rowFocus(false);
         controls.setVisibility(View.VISIBLE);
-        if (tip != null) tip.setVisibility(View.GONE);
+        tip.setVisibility(View.GONE);
         hideAt = Long.MAX_VALUE;
-
         LinearLayout p = new LinearLayout(this);
-        p.setId(View.generateViewId());
         p.setOrientation(LinearLayout.VERTICAL);
-        p.setClickable(true);
-        p.setFocusable(false);
-        p.setBackground(new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{0x73000000, 0xCC000000}
-        ));
+        p.setClickable(true);   // a tap on the strip is not a tap on the picture
+        p.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x73000000, 0x99000000}));   // see-through: the picture shows behind the cards
         p.setPadding(0, dp(8), 0, dp(12));
-
-        if (bottomBar != null) {
-            bottomBar.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x00000000, 0x73000000}
-            ));
-            p.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, orr, ob) -> {
-                if (bottomBar == null) return;
-                int shelfHeight = Math.max(0, b - t);
-                int maxUp = Math.max(0, bottomBar.getTop());
-                bottomBar.setTranslationY(-Math.min(shelfHeight, maxUp));
-            });
-        }
-
+        p.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> bottomBar.setTranslationY(t - b));   // the buttons ride on top of it
+        // One shade from the buttons down: the bar's fade ends where the strip's begins (no darker band between them)
+        bottomBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0x73000000}));
         TextView head = new TextView(this);
-        head.setText(title != null ? title : "");
+        head.setText(title);
         head.setTextColor(Color.WHITE);
         head.setTextSize(15);
         head.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         head.setPadding(dp(24), 0, dp(24), dp(6));
         head.setShadowLayer(dp(3), 0, dp(1), 0xCC000000);
         p.addView(head);
-
         android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         hs.setClipChildren(false);
-        hs.setFocusable(false);
-
         LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
         row.setClipChildren(false);
-        row.setFocusable(false);
         row.setPadding(dp(20), dp(6), dp(20), dp(4));
-
-        int w = dp(posters ? 92 : 128);
-        int h = dp(posters ? 138 : 72);
-        int safeCount = Math.max(0, n);
-        int safeCurrent = current >= 0 && current < safeCount ? current : -1;
-        final View[] start = {null};
-        final int[] built = {0};
-        final java.util.function.IntConsumer[] grow = new java.util.function.IntConsumer[1];
-
+        int w = dp(posters ? 92 : 128), h = dp(posters ? 138 : 72);
+        View[] start = {null};
+        int[] built = {0};
+        java.util.function.IntConsumer[] grow = new java.util.function.IntConsumer[1];
+        // The cards are built a batch at a time: the next batch is added when the remote gets near the last one (a long list stays light)
         grow[0] = to -> {
-            int target = Math.min(safeCount, Math.max(built[0], to));
-            for (int i = built[0]; i < target; i++) {
+            for (int i = built[0]; i < to; i++) {
                 final int at = i;
                 String[] it = item.apply(i);
-                String label = it != null && it.length > 0 && it[0] != null ? it[0] : "";
-                String thumb = it != null && it.length > 1 ? it[1] : null;
-
                 LinearLayout card = new LinearLayout(this);
                 card.setOrientation(LinearLayout.VERTICAL);
-                card.setClickable(true);
-                card.setFocusable(true);
-                card.setFocusableInTouchMode(App.tv);
-                card.setDefaultFocusHighlightEnabled(false);
-
                 FrameLayout art = new FrameLayout(this);
                 art.setBackground(Home.rounded(0xFF282431, dp(10)));
                 art.setClipToOutline(true);
-                art.setDuplicateParentStateEnabled(true);
-
                 ImageView img = new ImageView(this);
                 img.setScaleType(kind == 0 ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
                 if (kind == 0) img.setPadding(dp(14), dp(10), dp(14), dp(10));
                 art.addView(img, new FrameLayout.LayoutParams(-1, -1));
-                if (thumb != null && thumb.startsWith("http")) loadStill(img, thumb, w);
+                if (it[1] != null && it[1].startsWith("http")) loadStill(img, it[1], w);
                 card.addView(art, new LinearLayout.LayoutParams(w, h));
-
                 TextView name = new TextView(this);
-                name.setText(label);
-                name.setTextColor(at == safeCurrent ? Home.ACCENT : Color.WHITE);
+                name.setText(it[0]);
+                name.setTextColor(i == current ? Home.ACCENT : Color.WHITE);
                 name.setTextSize(12);
                 name.setSingleLine();
                 name.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 name.setPadding(dp(2), dp(5), dp(2), 0);
-                name.setShadowLayer(dp(3), 0, dp(1), 0xCC000000);
+                name.setShadowLayer(dp(3), 0, dp(1), 0xCC000000);   // readable over a bright picture
                 card.addView(name, new LinearLayout.LayoutParams(w, -2));
-
-                GradientDrawable activeRing = Home.rounded(0, dp(10));
-                activeRing.setStroke(dp(2), Home.ACCENT);
-                GradientDrawable focusRing = Home.rounded(0, dp(10));
-                focusRing.setStroke(dp(3), Color.WHITE);
-                if (at == safeCurrent) art.setForeground(activeRing);
-
-                card.setOnFocusChangeListener((v, hasFocus) -> {
-                    if (hasFocus) {
-                        art.setForeground(focusRing);
-                        int scrollTo = Math.max(0, v.getLeft() - hs.getWidth() / 2 + w / 2);
-                        hs.smoothScrollTo(scrollTo, 0);
-                        if (at >= built[0] - 8 && built[0] < safeCount) {
-                            grow[0].accept(Math.min(safeCount, built[0] + 40));
-                        }
-                    } else {
-                        art.setForeground(at == safeCurrent ? activeRing : null);
-                    }
+                GradientDrawable ring = Home.rounded(0, dp(10));
+                ring.setStroke(dp(i == current ? 2 : 3), i == current ? Home.ACCENT : Color.WHITE);
+                if (i == current) art.setForeground(ring);
+                card.setFocusable(true);
+                card.setFocusableInTouchMode(App.tv);
+                card.setDefaultFocusHighlightEnabled(false);
+                GradientDrawable white = Home.rounded(0, dp(10));
+                white.setStroke(dp(3), Color.WHITE);
+                card.setOnFocusChangeListener((v, has) -> {
+                    art.setForeground(has ? white : at == current ? ring : null);
+                    if (has) hs.smoothScrollTo(Math.max(0, v.getLeft() - hs.getWidth() / 2 + w / 2), 0);
+                    if (has && at >= built[0] - 8 && built[0] < n) grow[0].accept(Math.min(n, built[0] + 60));
                 });
-
-                card.setOnClickListener(v -> {
-                    closePanel();
-                    if (pick != null) pick.accept(at);
-                });
-
+                card.setOnClickListener(v -> { closePanel(); pick.accept(at); });
                 LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
                 cp.rightMargin = dp(10);
                 row.addView(card, cp);
-                if (start[0] == null || at == safeCurrent) start[0] = card;
+                if (start[0] == null || i == current) start[0] = card;
             }
-            built[0] = target;
+            built[0] = to;
         };
-
-        int initialEnd = Math.min(safeCount, Math.max(40, (safeCurrent >= 0 ? safeCurrent : 0) + 30));
-        grow[0].accept(initialEnd);
-
+        grow[0].accept(Math.min(n, Math.max(80, current + 40)));
         hs.addView(row);
         p.addView(hs);
         root.addView(p, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         panel = p;
         shelfOpen = true;
-
-        if (start[0] != null) {
-            final View targetFocus = start[0];
-            targetFocus.post(() -> {
-                if (isFinishing() || isDestroyed() || !shelfOpen) return;
-                int targetX = Math.max(0, targetFocus.getLeft() - hs.getWidth() / 2 + w / 2);
-                hs.scrollTo(targetX, 0);
-                // Opening a shelf is an explicit navigation action: transfer D-pad focus to its first/current card.
-                if (App.tv) targetFocus.requestFocus();
-            });
-        }
+        if (start[0] != null) { View f = start[0]; f.post(() -> { hs.scrollTo(Math.max(0, f.getLeft() - hs.getWidth() / 2 + w / 2), 0); f.requestFocus(); }); }
     }
 
     int dp(float v) { return Home.dp(this, v); }
@@ -704,9 +633,6 @@ public class PlayerActivity extends Activity {
         texture = new android.view.TextureView(this);
         texture.setVisibility(View.GONE);
         root.addView(texture, new FrameLayout.LayoutParams(-1, -1));
-
-        // Keep video surfaces passive. The full-screen root owns gestures, matching
-        // StreamHub: video surfaces and the TextureView swap must not steal the stream.
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             fit();
             if (r - l != or - ol) {
@@ -807,9 +733,8 @@ public class PlayerActivity extends Activity {
         epLine.setVisibility(View.GONE);
         titles.addView(epLine);
         top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
-        if (!App.tv && !getIntent().hasExtra("jellyfinItemId")) {   // Jellyfin playback returns to its own library, never to StreamHub Home
+        if (!App.tv) {   // a TV has More, Home
             ImageView house = circle(R.drawable.ic_p_home, 40, () -> Home.goHome(this));
-            house.setContentDescription(App.t(R.string.player_home));
             top.addView(house);
         }
         overlay.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
@@ -834,11 +759,8 @@ public class PlayerActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         seek = new SeekBar(this);
-        // A proper scrubbable timeline: finger-sized on phones and reachable with a TV remote.
-        seek.setFocusable(App.tv);
-        seek.setFocusableInTouchMode(false);
-        seek.setMinimumHeight(dp(42));
-        seek.setPadding(dp(10), dp(10), dp(10), dp(10));
+        seek.setFocusable(false);
+        seek.setPadding(dp(14), dp(14), dp(14), dp(14));   // a finger-sized strip to grab
         seek.setProgressTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
         seek.setThumbTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -850,18 +772,12 @@ public class PlayerActivity extends Activity {
 
             @Override public void onStopTrackingTouch(SeekBar s) { dragging = false; commitSeek(); }
         });
-        seek.setOnKeyListener((v, key, event) -> {
-            if (key != KeyEvent.KEYCODE_DPAD_LEFT && key != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
-            if (event.getAction() == KeyEvent.ACTION_UP) commitSeek();
-            return false;
-        });
         time = new TextView(this);
         time.setTextColor(Color.WHITE);
         time.setTextSize(14);
         time.setPadding(0, 0, dp(10), 0);
         row.addView(time);
-        LinearLayout.LayoutParams seekParams = new LinearLayout.LayoutParams(0, dp(46), 1);
-        row.addView(seek, seekParams);
+        row.addView(seek, new LinearLayout.LayoutParams(0, -2, 1));
         timeTotal = new TextView(this);
         timeTotal.setTextColor(Color.WHITE);
         timeTotal.setTextSize(14);
@@ -870,19 +786,11 @@ public class PlayerActivity extends Activity {
         bar.addView(row);
         // One row of icon buttons: Previous / Next episode, Quality, Audio, Sub / Dub, Episodes, Servers, Subtitles, More (speed,
         // boosts, zoom, from the start), Cast, Full screen. What each is set to shows under the title. Down puts the remote on them.
-        chipScroll = new HorizontalScrollView(this);
-        chipScroll.setHorizontalScrollBarEnabled(false);
-        chipScroll.setFillViewport(true);
-        chipScroll.setClipChildren(false);
-        chipScroll.setClipToPadding(false);
-        // Reserve a visible safe-area gutter after the final Settings/More icon.
-        chipScroll.setPadding(dp(4), 0, dp(16), 0);
         chipRow = new LinearLayout(this);
-        chipRow.setGravity(Gravity.CENTER_VERTICAL);
+        chipRow.setGravity(Gravity.CENTER);
         chipRow.setPadding(0, dp(4), 0, dp(4));   // room for the focus ring, top and bottom
         chipRow.setClipChildren(false);
         chipRow.setClipToPadding(false);
-        chipScroll.addView(chipRow, new HorizontalScrollView.LayoutParams(-2, -2));
         bar.setClipChildren(false);
         chipPrev = chip(R.drawable.ic_p_prev, () -> { int[] n = episodeStep(-1); if (n != null) playEpisode(n[0], n[1]); else playChannel(channelStep(-1)); });
         chipNext = chip(R.drawable.ic_p_next, () -> { int[] n = episodeStep(1); if (n != null) playEpisode(n[0], n[1]); else playChannel(channelStep(1)); });
@@ -898,104 +806,12 @@ public class PlayerActivity extends Activity {
         chipDownload = chip(R.drawable.ic_download, this::confirmDownload);
         chipMore = chip(R.drawable.ic_p_tune, this::more);
         chipCast = chip(R.drawable.ic_p_cast, () -> { if (casting != null) openRemote(); else pickTv(); });
-        chipRotate = chip(R.drawable.ic_p_fullscreen, this::toggleFullscreen);
-        // Keep each icon finger-sized. On narrow phones the row scrolls instead of
-        // shrinking Settings/CC into tiny targets at the right edge.
-        bar.addView(chipScroll, new LinearLayout.LayoutParams(-1, -2));
+        chipRotate = chip(R.drawable.ic_p_fullscreen, () -> setRequestedOrientation(landscape()
+            ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE));
+        bar.addView(chipRow, new LinearLayout.LayoutParams(-1, -2));
         overlay.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
-
         controls = overlay;
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
-
-        // Persistent edge timeline: like the system brightness/volume slider, it stays
-        // visible when the full player controls fade away.
-        miniSeek = new SeekBar(this);
-        miniSeek.setMax(1000);
-        miniSeek.setProgress(0);
-        miniSeek.setFocusable(App.tv);
-        miniSeek.setFocusableInTouchMode(false);
-        miniSeek.setPadding(dp(8), 0, dp(8), 0);
-        miniSeek.setMinimumHeight(dp(20));
-        // A slim rounded track and a compact circular thumb, close to Android's
-        // brightness/volume control rather than the large default media SeekBar.
-        GradientDrawable timelineTrack = new GradientDrawable();
-        timelineTrack.setShape(GradientDrawable.RECTANGLE);
-        timelineTrack.setCornerRadius(dp(2));
-        timelineTrack.setColor(0x80FFFFFF);
-        timelineTrack.setSize(-1, dp(3));
-        GradientDrawable filled = new GradientDrawable();
-        filled.setShape(GradientDrawable.RECTANGLE);
-        filled.setCornerRadius(dp(2));
-        filled.setColor(Home.ACCENT);
-        filled.setSize(-1, dp(3));
-        android.graphics.drawable.ClipDrawable clipped = new android.graphics.drawable.ClipDrawable(
-            filled, Gravity.LEFT, android.view.Gravity.HORIZONTAL_GRAVITY_MASK);
-        android.graphics.drawable.LayerDrawable timeline = new android.graphics.drawable.LayerDrawable(
-            new android.graphics.drawable.Drawable[]{timelineTrack, clipped});
-        timeline.setId(0, android.R.id.background);
-        timeline.setId(1, android.R.id.progress);
-        miniSeek.setProgressDrawable(timeline);
-        GradientDrawable knob = new GradientDrawable();
-        knob.setShape(GradientDrawable.OVAL);
-        knob.setColor(Color.WHITE);
-        knob.setStroke(dp(2), Home.ACCENT);
-        knob.setSize(dp(12), dp(12));
-        miniSeek.setThumb(knob);
-        miniSeek.setThumbOffset(dp(6));
-        // Minimal seek indicator: no center capsule or text over the video.
-        // Keep the interactive slider close to the lower edge, on a transparent track.
-        scrubHud = new FrameLayout(this);
-        scrubHud.setBackgroundColor(Color.TRANSPARENT);
-        scrubHud.setPadding(0, 0, 0, 0);
-        scrubLabel = new TextView(this);
-        scrubLabel.setVisibility(View.GONE);
-        scrubHud.addView(scrubLabel, new FrameLayout.LayoutParams(0, 0));
-        final Runnable hideScrubHud = () -> { if (!dragging && !App.tv) scrubHud.setVisibility(View.GONE); };
-        miniSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar b, int value, boolean fromUser) {
-                if (fromUser && player != null) {
-                    long duration = player.getDuration();
-                    if (duration > 0 && duration != C.TIME_UNSET) {
-                        pending = duration * value / 1000L;
-                        time.setText(clock(pending));
-                        if (seek != null) seek.setProgress((int) pending);
-                        if (scrubLabel != null) scrubLabel.setText(clock(pending) + " / " + clock(duration));
-                    }
-                }
-            }
-            @Override public void onStartTrackingTouch(SeekBar b) {
-                dragging = true;
-                scrubHud.setVisibility(View.VISIBLE);
-                App.main.removeCallbacks(hideScrubHud);
-                // Avoid popping the full control panel up while using this slim slider.
-            }
-            @Override public void onStopTrackingTouch(SeekBar b) {
-                dragging = false;
-                commitSeek();
-                if (!App.tv) App.main.postDelayed(hideScrubHud, 1800);
-            }
-        });
-        miniSeek.setOnKeyListener((v, key, event) -> {
-            if (key != KeyEvent.KEYCODE_DPAD_LEFT && key != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
-            if (event.getAction() == KeyEvent.ACTION_UP) commitSeek();
-            return false;
-        });
-        miniSeek.setOnFocusChangeListener((v, focused) -> {
-            if (focused) {
-                scrubHud.setVisibility(View.VISIBLE);
-                App.main.removeCallbacks(hideScrubHud);
-            } else if (!App.tv && !dragging) App.main.postDelayed(hideScrubHud, 1800);
-        });
-        FrameLayout.LayoutParams hudTrack = new FrameLayout.LayoutParams(-1, dp(18), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        scrubHud.addView(miniSeek, hudTrack);
-        FrameLayout.LayoutParams hudParams = new FrameLayout.LayoutParams(-1, dp(22), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        hudParams.leftMargin = dp(12);
-        hudParams.rightMargin = dp(12);
-        hudParams.bottomMargin = dp(8);
-        // Keep the thin seek track attached to the player root so horizontal
-        // video scrubbing remains visible even while the main controls are hidden.
-        root.addView(scrubHud, hudParams);
-        scrubHud.setVisibility(App.tv ? View.VISIBLE : View.GONE);
         tip = new TextView(this);
         tip.setTextColor(Color.WHITE);
         tip.setTextSize(14);
@@ -1065,16 +881,11 @@ public class PlayerActivity extends Activity {
             bottomBar.setPadding(pad2 + l, dp(30), pad2 + r, dp(10) + bt);
             return in;
         });
-        root.setOnClickListener(v -> {
-            if (panel != null) closePanel();
-            else if (controls.getVisibility() == View.VISIBLE) hideControls();
-            else showControls();
-        });
+        root.setOnClickListener(v -> { if (panel != null) closePanel(); else if (controls.getVisibility() == View.VISIBLE) hideControls(); else showControls(); });
         root.setOnTouchListener(this::swipe);
         setContentView(root);
-        // The player root is the single owner of immersive flags. Do not let the
-        // decor view independently overwrite them when focus returns after rotation.
-        applyFullscreenSystemUi();
+        root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
 
     // ---- swipe: up/down on the left half = brightness, on the right half = volume ----
@@ -1480,21 +1291,19 @@ public class PlayerActivity extends Activity {
         chipLayoutKey = key.toString();
         View had = getCurrentFocus();
         chipRow.removeAllViews();
-        // Keep the navigation group first, then playback options. CC and Settings
-        // are adjacent and remain full-size; the scroll viewport exposes the right
-        // end of the row by default, while the earlier actions remain swipe-scrollable.
-        List<LinearLayout> order = new ArrayList<>(java.util.Arrays.asList(
-            chipPrev, chipNext, chipEpisodes, chipQuality, chipAudio, chipDub,
-            chipServers, chipDownload, chipCast, chipRotate, chipSubs, chipMore));
-        for (LinearLayout c : order) {
+        int n = 0;
+        for (LinearLayout c : chips) if (c.getVisibility() == View.VISIBLE) n++;
+        int max = getResources().getDisplayMetrics().widthPixels - 2 * dp(24);
+        int size = n == 0 ? dp(48) : Math.min(dp(48), max / n);
+        // Left: what moves between videos (Previous, Next, Episodes or Channels). Right: how this one plays (quality, audio, subtitles, More...)
+        List<LinearLayout> order = new ArrayList<>(java.util.Arrays.asList(chipPrev, chipNext, chipEpisodes));
+        for (LinearLayout c : chips) if (!order.contains(c)) order.add(c);
+        for (int i = 0; i < order.size(); i++) {
+            LinearLayout c = order.get(i);
             if (c.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) c.getParent()).removeView(c);
-            if (c.getVisibility() == View.VISIBLE)
-                chipRow.addView(c, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            if (i == 3) chipRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));   // the gap between the two groups
+            if (c.getVisibility() == View.VISIBLE) chipRow.addView(c, new LinearLayout.LayoutParams(size, size));
         }
-        // A real trailing spacer prevents the last icon from sitting against or
-        // underneath the display edge when the row is scrolled fully right.
-        chipRow.addView(new View(this), new LinearLayout.LayoutParams(dp(12), 1));
-        chipScroll.post(() -> chipScroll.fullScroll(View.FOCUS_RIGHT));
         if (had != null && chips.contains(had)) had.requestFocus();
     }
 
@@ -2234,11 +2043,7 @@ public class PlayerActivity extends Activity {
             vh = Math.round(w / r);
             if (vh > h) { vh = h; vw = Math.round(h * r); }
         }
-        if (pinchScale > 1.001f) {
-            vw = Math.round(vw * pinchScale);
-            vh = Math.round(vh * pinchScale);
-        }
-        if (zoom != 0 || pinchScale > 1.001f) {
+        if (zoom != 0) {
             // A SurfaceView bigger than the screen is squeezed back into it by some TVs (on a TCL, Crop looked just like Stretch): what reaches
             // past the edges is drawn on a TextureView, which is cut at the screen like any view, scaled about its middle
             useTexture(true);
@@ -2330,13 +2135,8 @@ public class PlayerActivity extends Activity {
     }
 
     void cycleZoom() {
-        // The phone's top Zoom button and the More menu use the same three-state
-        // cycle: Fit -> Crop -> Stretch -> Fit. Never force Crop on every press.
-        resetVideoGestureStateForZoom();
-        pinchScale = 1f;
         zoom = (zoom + 1) % ZOOMS.length;
-        App.main.removeCallbacks(barLoop);
-        if (zoom != 0) App.main.post(barLoop);
+        if (zoom != 0) { App.main.removeCallbacks(barLoop); App.main.post(barLoop); }   // it stops by itself once Fit is back
         fit();
         say(App.t(R.string.player_zoom_say, App.t(ZOOMS[zoom])));
         refreshChips();
@@ -2432,13 +2232,8 @@ public class PlayerActivity extends Activity {
         long dur = player.getDuration(), pos = pending >= 0 ? pending : player.getCurrentPosition();
         boolean live = dur == C.TIME_UNSET || player.isCurrentMediaItemLive();
         seek.setVisibility(live ? View.INVISIBLE : View.VISIBLE);
-        miniSeek.setVisibility(live ? View.GONE : View.VISIBLE);
         rew.setVisibility(live ? View.GONE : View.VISIBLE);
         fwd.setVisibility(live ? View.GONE : View.VISIBLE);
-        if (!live && dur > 0) {
-            miniSeek.setMax(1000);
-            if (!dragging) miniSeek.setProgress((int) Math.min(1000L, pos * 1000L / dur));
-        }
         if (!live && !dragging) {
             seek.setMax((int) dur);
             seek.setProgress((int) pos);
@@ -3104,10 +2899,7 @@ public class PlayerActivity extends Activity {
         List<Runnable> acts = new ArrayList<>();
         List<Integer> icons = new ArrayList<>();
         labels.add(App.t(R.string.player_speed_now, speedLabel(player.getPlaybackParameters().speed)));
-        acts.add(this::showQuickSpeedDialog); // one-tap quick choices: 1x, 1.5x, 2x, 3x
-        icons.add(R.drawable.ic_p_speed);
-        labels.add("More speed options");
-        acts.add(this::pickSpeed); // retain the complete speed range
+        acts.add(this::pickSpeed);
         icons.add(R.drawable.ic_p_speed);
         icons.add(R.drawable.ic_p_volume);
         labels.add(App.t(R.string.player_sound_boost_now, boostLabel(boost), voice == 0 ? App.t(R.string.player_off) : String.valueOf(voice)));
@@ -3120,11 +2912,6 @@ public class PlayerActivity extends Activity {
         labels.add(App.t(R.string.player_zoom_now, App.t(ZOOMS[zoom])));
         acts.add(this::cycleZoom);
         icons.add(R.drawable.ic_p_zoom);
-        if (!App.tv) {
-            labels.add(App.t(fullscreenMode ? R.string.player_portrait : R.string.player_full_screen));
-            acts.add(this::toggleFullscreen);
-            icons.add(fullscreenMode ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
-        }
         labels.add(App.t(R.string.player_debug_now, App.t(debugOn ? R.string.player_on : R.string.player_off)));
         acts.add(() -> setDebug(!debugOn));
         icons.add(R.drawable.ic_info);
@@ -3133,13 +2920,9 @@ public class PlayerActivity extends Activity {
             acts.add(() -> { player.seekTo(0); player.play(); say(App.t(R.string.player_from_start)); });
             icons.add(R.drawable.ic_p_restart);
         }
-        // Jelly Lokal is a Jellyfin-only app: never expose the StreamHub home screen
-        // from the transplanted player's More sheet.
-        if (!getIntent().hasExtra("jellyfinItemId")) {
-            labels.add(App.t(R.string.player_home));
-            acts.add(() -> Home.goHome(this));
-            icons.add(R.drawable.ic_p_home);
-        }
+        labels.add(App.t(R.string.player_home));
+        acts.add(() -> Home.goHome(this));
+        icons.add(R.drawable.ic_p_home);
         int[] ids = new int[icons.size()];
         for (int i = 0; i < ids.length; i++) ids[i] = icons.get(i);
         sheet(App.t(R.string.player_more), labels.toArray(new String[0]), ids, (d, i) -> acts.get(i).run());
@@ -3378,24 +3161,12 @@ public class PlayerActivity extends Activity {
     }
 
     void closePanel() {
-        if (panel != null) {
-            android.view.ViewParent parent = panel.getParent();
-            if (parent instanceof android.view.ViewGroup) {
-                ((android.view.ViewGroup) parent).removeView(panel);
-            }
-            panel = null;
-        }
-        shelfOpen = false;
-        if (bottomBar != null) {
-            bottomBar.setTranslationY(0f);
-            bottomBar.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x00000000, 0xCC000000}
-            ));
-        }
-        if (controls != null) controls.setVisibility(View.VISIBLE);
-        rowFocus(true);
-        showControls();
+        if (panel == null) return;
+        ((android.view.ViewGroup) panel.getParent()).removeView(panel);
+        panel = null;
+        bottomBar.setTranslationY(0);
+        bottomBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0xCC000000}));
+        if (shelfOpen) { shelfOpen = false; showControls(); }   // the controls were held open for the strip: their timer runs again
     }
 
     /** Sub / Dub: the page's own choice (a dropdown or toggle that frame.js found: label -> its key), else Sub and Dub by the site's address (key ""). */
