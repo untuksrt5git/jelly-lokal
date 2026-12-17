@@ -376,7 +376,8 @@ final class Downloads {
         } catch (Stopped e) {
             if (items.contains(it)) it.status = "paused";
         } catch (Exception e) {
-            Log.w(TAG, it.name, e);
+            // URL/HTTP exceptions can embed signed query strings; never log their text or stack trace.
+            Log.w(TAG, "Download failed (" + it.id + ", " + e.getClass().getSimpleName() + ")");
             it.status = "failed";
             it.error = e instanceof Refused ? App.t(((Refused) e).res) : String.valueOf(e.getMessage());
         } finally {
@@ -1435,7 +1436,7 @@ final class Downloads {
 
     // ---- Requests ----
 
-    /** A request the way the player makes it: its headers, the WebView's cookie for that host, through WARP unless the host is local. Follows redirects across http and https. */
+    /** Download request with origin-scoped headers/cookies and manually validated redirects. */
     private static boolean sameOrigin(URL a, URL b) {
         int ap = a.getPort() >= 0 ? a.getPort() : a.getDefaultPort();
         int bp = b.getPort() >= 0 ? b.getPort() : b.getDefaultPort();
