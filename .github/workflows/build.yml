@@ -121,13 +121,16 @@ jobs:
             echo "::error::Runner could not open the decoded keystore as PKCS12, JKS, or JCEKS."
             echo "Safe keytool diagnostics (no secret values):"
             for candidate in PKCS12 JKS JCEKS; do
-              detail=$(tail -n 2 "/tmp/keystore-$candidate.err" | paste -sd ' ' -)
-              echo "$candidate: $detail"
+              stdout_detail=$(tail -n 3 "/tmp/keystore-$candidate.txt" | paste -sd ' ' -)
+              stderr_detail=$(tail -n 3 "/tmp/keystore-$candidate.err" | paste -sd ' ' -)
+              echo "$candidate stdout: ${stdout_detail:-<empty>}"
+              echo "$candidate stderr: ${stderr_detail:-<empty>}"
             done
-            echo "Compare the decoded SHA-256 above with the local keystore file. If hashes match, re-enter the exact local keystore password in KEYSTORE_PASS."
+            PASS_BYTES=$(printf '%s' "$KEYSTORE_PASS_CLEAN" | wc -c | tr -d '[:space:]')
+            echo "Password input length received by runner: $PASS_BYTES bytes (value hidden)."
+            echo "Check that KEYSTORE_PASS is the keystore/store password used by local keytool -list, not only the private-key password."
             exit 1
           fi
-
           if ! grep -qi 'weblock' /tmp/keystore-list.txt; then
             echo "::error::Keystore opened as $KEYSTORE_TYPE, but alias weblock was not found."
             exit 1
