@@ -75,23 +75,8 @@ final class JellyfinPlayback {
         return withoutApiKey(url);
     }
 
-    /** Remove URL credentials from server-provided playback URLs; the transport supplies X-Emby-Token. */
-    static String withoutApiKey(String value) throws IOException {
-        try {
-            Uri parsed = Uri.parse(value);
-            String query = parsed.getEncodedQuery();
-            if (query == null || query.isEmpty()) return value;
-            Uri.Builder clean = parsed.buildUpon().clearQuery();
-            for (String pair : query.split("&")) {
-                if (pair.isEmpty()) continue;
-                int equals = pair.indexOf('=');
-                String key = Uri.decode(equals < 0 ? pair : pair.substring(0, equals));
-                if ("api_key".equalsIgnoreCase(key)) continue;
-                String val = Uri.decode(equals < 0 ? "" : pair.substring(equals + 1));
-                clean.appendQueryParameter(key, val);
-            }
-            return clean.build().toString();
-        } catch (RuntimeException invalid) { throw new IOException("Invalid Jellyfin playback URL", invalid); }
+    private static String withoutApiKey(String value) throws IOException {
+        return JellyfinUrlPolicy.withoutApiKey(value);
     }
 
     private static String trimSlash(String value) {
