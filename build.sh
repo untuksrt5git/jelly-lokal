@@ -44,6 +44,15 @@ javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath
   -sourcepath "src:build" -d build/classes $APP_SOURCES
 COMPILED_CLASSES=$(find build/classes -type f -name '*.class' | wc -l | tr -d ' ')
 echo "Compiled $COMPILED_CLASSES classes from Jelly Lokal manifest dependency closure."
+echo "Top-level Jelly Lokal source closure:"
+for source in src/me/champdev/weblock/*.java; do
+  class=$(basename "$source" .java)
+  if [ -f "build/classes/me/champdev/weblock/$class.class" ]; then
+    echo "  included: $class"
+  else
+    echo "  excluded: $class"
+  fi
+done
 # Compile DEX in release mode: strip debug-only metadata while keeping the full
 # class set until a reflection-safe R8 shrink pass has been validated separately.
 $BT/d8 --release --lib "$JAR" --min-api 26 --output build $(find build/classes -name '*.class') $(ls libs/*.jar)
