@@ -280,7 +280,7 @@ final class Downloads {
         it.url = url;
         it.headers = headers == null || headers.isEmpty() ? "{}" : headers;
         it.created = System.currentTimeMillis();
-        it.kind = dash ? "dash" : Sniffer.path(url).toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv|webm|flv|avi|mov|m4v)") ? "file" : "hls";
+        it.kind = dash ? "dash" : MediaUrl.path(url).toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv|webm|flv|avi|mov|m4v)") ? "file" : "hls";
         items.add(0, it);
         version++;
         save();
@@ -405,7 +405,7 @@ final class Downloads {
             } else {
                 throw new IOException("HTTP " + code);
             }
-            Matcher m = Pattern.compile("\\.(mp4|mkv|webm|flv|avi|mov|m4v)$").matcher(Sniffer.path(it.url).toLowerCase(Locale.ROOT));
+            Matcher m = Pattern.compile("\\.(mp4|mkv|webm|flv|avi|mov|m4v)$").matcher(MediaUrl.path(it.url).toLowerCase(Locale.ROOT));
             it.ext = m.find() ? m.group(1) : "mp4";
             it.total = Math.max(len, 0);
             int n = ranges && len > 4L << 20 ? (int) Math.min(connections(), len >> 20) : 1;
@@ -1475,7 +1475,9 @@ final class Downloads {
         URL original = current;
         for (int hop = 0; hop <= 5; hop++) {
             String cur = current.toString();
-            HttpURLConnection c = Warp.connect(cur, Warp.proxyFor(current.getHost()), 15000, 30000);
+            HttpURLConnection c = (HttpURLConnection) current.openConnection(java.net.Proxy.NO_PROXY);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(30000);
             c.setInstanceFollowRedirects(false);
             boolean sameAsOriginal = sameOrigin(original, current);
             try {
@@ -1597,7 +1599,7 @@ final class Downloads {
 
     /** The file's extension as far as it is known before the download starts (an HLS stream is written as .ts, or .mp4 when it turns out to be fMP4). */
     static String expectedExt(String url, boolean dash) {
-        Matcher m = Pattern.compile("\\.(mp4|mkv|webm|flv|avi|mov|m4v)$").matcher(Sniffer.path(url).toLowerCase(Locale.ROOT));
+        Matcher m = Pattern.compile("\\.(mp4|mkv|webm|flv|avi|mov|m4v)$").matcher(MediaUrl.path(url).toLowerCase(Locale.ROOT));
         return m.find() ? m.group(1) : dash ? "mp4" : "ts";
     }
 
