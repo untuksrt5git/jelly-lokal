@@ -56,7 +56,7 @@ public class App extends Application {
         app = this;
         jellyfinOnly = "id.untuksrt5git.jellylokal".equals(getPackageName());
         prefs = getSharedPreferences("fmhyplay", MODE_PRIVATE);   // the name from before the rename: changing it would wipe everyone's settings
-        if (!jellyfinOnly) Update.schedule(this, false);   // StreamHub updater is not part of Jelly Lokal
+        if (!jellyfinOnly) Update.schedule(this, false);   // The standalone app updater is disabled in Jelly Lokal.
         // A new version may read things the kept brand file (6 hours) does not have yet: after an update it is fetched again
         if (!jellyfinOnly) try {
             long updated = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;

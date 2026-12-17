@@ -121,7 +121,7 @@ final class Downloads {
 
     /** Where files go: a folder under Download, Movies or Documents (shown in the file manager and the gallery). */
     static String folder() {
-        return App.prefs.getString("dlFolder", "Download/StreamHub");
+        return App.prefs.getString("dlFolder", "Download/Jelly Lokal");
     }
 
     /** The device's own storage as a path (/storage/emulated/0): what the folders below it are really called on disk. */
@@ -129,7 +129,7 @@ final class Downloads {
         return Environment.getExternalStorageDirectory().getAbsolutePath();
     }
 
-    /** The folder with its whole path, for the screen: /storage/emulated/0/Download/StreamHub/ */
+    /** The folder with its whole path, for the screen: /storage/emulated/0/Download/Jelly Lokal/ */
     static String folderPath() {
         return root() + "/" + folder().replaceAll("^/+|/+$", "") + "/";
     }
@@ -1679,7 +1679,7 @@ final class Downloads {
                     Log.w(TAG, "folder " + rel, e);   // a folder the system does not allow: the app's own folder below
                 }
             }
-            File dir = new File(App.app.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "StreamHub");
+            File dir = new File(App.app.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Jelly Lokal");
             dir.mkdirs();
             File f = new File(dir, file);
             for (int n = 2; f.exists(); n++) f = new File(dir, it.name + " (" + n + ")." + it.ext);

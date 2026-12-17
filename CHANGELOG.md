@@ -7,4 +7,4 @@
 - Added quick playback speeds: 1×, 1.5×, 2× and 3×.
 - Added Continue Watching and Newly Added shelves.
 - Added a cached random-movie shelf to the Movies view.
-- Removed the inherited AnantPlay TV launcher banner; Jelly Lokal uses its own app icon.
+- Removed the obsolete inherited TV launcher banner; Jelly Lokal uses its own app icon.

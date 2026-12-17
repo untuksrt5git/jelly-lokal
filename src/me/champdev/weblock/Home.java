@@ -446,7 +446,7 @@ public class Home extends Activity {
             new int[]{0xFF12345B, 0xFF38266E});
         bg.setCornerRadius(dp(20));
         panel.setBackground(bg);
-        TextView brand = text("STREAMHUB", sp(25, 22), Color.WHITE, true);
+        TextView brand = text("JELLY LOKAL", sp(25, 22), Color.WHITE, true);
         TextView tagline = text("Website streaming pilihan Anda, dalam satu aplikasi.",
             sp(13, 12), 0xFFDCE8FF, false);
         tagline.setPadding(0, dp(4), 0, dp(12));
@@ -473,7 +473,7 @@ public class Home extends Activity {
         return panel;
     }
 
-    /** Separate Stremio and Nuvio source engines; both hand playback to StreamHub Player. */
+    /** Separate Stremio and Nuvio source engines; both hand playback to Jelly Lokal Player. */
     void buildAddonHub() {
         col.addView(heading("STREAMING ADD-ONS"));
         col.addView(note("Pilih mesin sumber. Stremio dan Nuvio memiliki repository, pengaturan, serta daftar plugin masing-masing; keduanya tidak mencampur data."));
@@ -520,7 +520,7 @@ public class Home extends Activity {
         if (!Update.available().isEmpty()) col.addView(updateLine(Update.available()));
 
         // Continue Watching now has its own navigation tab; Home stays focused on sites and discovery.
-        // StreamHub starts with the websites the viewer chose, not a pre-filled catalog from another app.
+        // Jelly Lokal opens the Jellyfin library as its main content source.
         List<Sites.Site> sites = WebsiteManager.ordered(Sites.favorites());
         sites.removeIf(site -> !WebsiteManager.visible(site));
         col.addView(heading("WEBSITE SAYA  ·  " + sites.size()));
@@ -1018,7 +1018,7 @@ public class Home extends Activity {
     /** The app's name, written like the project banner: Stream in white, Hub in the accent blue. */
     TextView brand(float size) {
         TextView name = text("", size, TEXT, true);
-        android.text.SpannableString s = new android.text.SpannableString("StreamHub");
+        android.text.SpannableString s = new android.text.SpannableString("Jelly Lokal");
         s.setSpan(new android.text.style.ForegroundColorSpan(ACCENT), 6, 9, 0);
         name.setText(s);
         name.setSingleLine();
@@ -1652,7 +1652,7 @@ public class Home extends Activity {
     static boolean holdBack(Activity a, android.view.KeyEvent e) {
         if (e.getKeyCode() != android.view.KeyEvent.KEYCODE_BACK) return false;
         if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-            if (e.getRepeatCount() == 0 && a.getClass() != Home.class) {
+            if (e.getRepeatCount() == 0 && a.getClass() != JellyfinActivity.class) {
                 App.main.removeCallbacks(holdRun);
                 held = false;
                 holdRun = () -> { held = true; Toast.makeText(App.app, App.t(R.string.home_going), Toast.LENGTH_SHORT).show(); goHome(a); };
@@ -1667,7 +1667,7 @@ public class Home extends Activity {
     }
 
     static void goHome(Activity a) {
-        a.startActivity(new Intent(a, Home.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        a.startActivity(new Intent(a, JellyfinActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 
     View channelCard(Iptv.Channel c, int cols, String row) {
@@ -2197,7 +2197,7 @@ public class Home extends Activity {
         secBox.addView(settingRow(R.drawable.ic_add, App.t(R.string.home_add_site), App.t(R.string.home_add_site_help), null, v -> addSiteDialog()));
         secBox.addView(settingRow(R.drawable.ic_code, "Impor website Cloudstream", "Baca plugins.json, ambil domain dari iconUrl, lalu pilih website yang ingin ditambahkan ke StreamHub.", null, v -> CloudstreamImport.show(this)));
         secBox.addView(settingRow(R.drawable.ic_folder, "Kelola website", "Sembunyikan website, atur urutan, dan kendalikan kategori adult.", null, v -> manageWebsites()));
-        secBox.addView(settingRow(R.drawable.ic_code, "Backup website ke GitHub", "Sinkronkan daftar website antara HP dan PC melalui repo Private streamhub-websites.", null, v -> GitHubSync.panel(this)));
+        secBox.addView(settingRow(R.drawable.ic_code, "Backup website ke GitHub", "Sinkronkan daftar website antara HP dan PC melalui repo pribadi.", null, v -> GitHubSync.panel(this)));
         TextView catsValue = new TextView(this);
         secBox.addView(settingRow(R.drawable.ic_movie, App.t(R.string.home_loading_screen), App.t(R.string.home_loading_screen_help), catsValue, v -> {
             App.prefs.edit().putBoolean("cats", !App.prefs.getBoolean("cats", false)).apply();
@@ -2218,12 +2218,12 @@ public class Home extends Activity {
         // Which build is this? (the TV and phone APKs share a package, so say it on screen)
         String ver = "";
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
-        section("PENGEMBANGAN STREAMHUB", R.drawable.ic_code, true);
-        View why = note("StreamHub dikembangkan secara independen. Kode sumber, pembaruan, dan pelaporan masalah tersedia di repositori resmi.");
+        section("PENGEMBANGAN JELLY LOKAL", R.drawable.ic_code, true);
+        View why = note("Jelly Lokal dikembangkan secara independen. Kode sumber, pembaruan, dan pelaporan masalah tersedia di repositori resmi.");
         why.setPadding(u(52, 50), 0, dp(14), dp(8));
         why.setVisibility(secOpen ? View.VISIBLE : View.GONE);
         secBox.addView(why);
-        secBox.addView(settingRow(R.drawable.ic_code, "GitHub StreamHub", "github.com/untuksrt5git/StreamHub", null, v -> openLink("https://github.com/untuksrt5git/StreamHub")));
+        secBox.addView(settingRow(R.drawable.ic_code, "GitHub Jelly Lokal", "github.com/untuksrt5git/jelly-lokal", null, v -> openLink("https://github.com/untuksrt5git/StreamHub")));
 
         section(App.t(R.string.home_about), R.drawable.ic_info, true);
         secBox.addView(settingRow(R.drawable.ic_language, App.t(R.string.home_about_site), "github.com/untuksrt5git/StreamHub", null, v -> openLink("https://github.com/untuksrt5git/StreamHub")));
@@ -3339,7 +3339,7 @@ public class Home extends Activity {
             if (playbackHost == null || playbackHost.isEmpty()) playbackHost = title;
             final String hostForPlayback = playbackHost;
             new AlertDialog.Builder(this).setTitle(title)
-                .setItems(new String[]{"Putar otomatis di StreamHub", "Buka embed/player sumber", "Coba player native"},
+                .setItems(new String[]{"Putar otomatis di Jelly Lokal", "Buka embed/player sumber", "Coba player native"},
                     (dialog, choice) -> {
                         if (choice == 0) startActivity(WebActivity.open(this, hostForPlayback, sourcePage, sourcePage)
                             .putExtra("name", title).putExtra("poster", poster));
@@ -3355,7 +3355,7 @@ public class Home extends Activity {
                                 .putExtra("pageUrl", sourcePage).putExtra("site", hostForPlayback).putExtra("siteUrl", sourcePage)
                                 .putExtra("image", poster));
                         } else {
-                            Toast.makeText(this, "Belum ada URL media langsung. Buka halaman sumber agar StreamHub mencoba mendeteksi videonya.", Toast.LENGTH_LONG).show();
+                            Toast.makeText(this, "Belum ada URL media langsung. Buka halaman sumber agar player mencoba mendeteksi videonya.", Toast.LENGTH_LONG).show();
                             startActivity(WebActivity.open(this, hostForPlayback, sourcePage, sourcePage));
                         }
                     }).show();
@@ -3659,7 +3659,7 @@ public class Home extends Activity {
     void addSiteDialog() {
         EditText in = WebActivity.field(this, "https://example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         AlertDialog dlg = new AlertDialog.Builder(this).setTitle("Tambah website ke StreamHub")
-            .setMessage("Masukkan alamat website. StreamHub akan mengambil metadata, memindai hingga 18 halaman HTML di domain tersebut, lalu menyimpan daftar halaman dan tautan media ke JSON lokal. Situs yang hanya memuat katalog melalui JavaScript atau login mungkin tidak terbaca.")
+            .setMessage("Masukkan alamat website. Jelly Lokal akan mengambil metadata, memindai hingga 18 halaman HTML di domain tersebut, lalu menyimpan daftar halaman dan tautan media ke JSON lokal. Situs yang hanya memuat katalog melalui JavaScript atau login mungkin tidak terbaca.")
             .setView(WebActivity.box(this, in))
             .setPositiveButton(App.t(R.string.home_add), null)
             .setNegativeButton(android.R.string.cancel, null).create();
@@ -3948,7 +3948,7 @@ public class Home extends Activity {
             o.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(f.getPath(), o);
             if (o.outWidth <= 0 || o.outHeight <= 0) {
-                android.util.Log.w("StreamHubPoster", "Invalid image bounds; mime=" + o.outMimeType
+                android.util.Log.w("JellyLokalPoster", "Invalid image bounds; mime=" + o.outMimeType
                     + ", bytes=" + f.length() + ", host=" + android.net.Uri.parse(url).getHost());
             } else {
                 android.util.Log.d("StreamHubPoster", "Image bounds=" + o.outWidth + "x" + o.outHeight

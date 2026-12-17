@@ -254,7 +254,7 @@ public class PlayerActivity extends Activity {
         moreShelf(hit);
     }
 
-    /** Fetch recommendations from the connected Jellyfin server only; never consult StreamHub Catalog here. */
+    /** Fetch recommendations from the connected Jellyfin server only; never consult the legacy online catalog here. */
     void jellyfinMoreShelf() {
         final String host = getIntent().getStringExtra("jellyfinServer");
         final String auth = SecretStore.get(this, "jellyfin_token");
@@ -1239,7 +1239,7 @@ public class PlayerActivity extends Activity {
     }
 
     /** Jellyfin can Direct Play the source up to the physical display height.
-     * Do not apply StreamHub's low-memory 720p/1080p heuristic to Jellyfin: it can
+     * Do not apply the inherited low-memory 720p/1080p heuristic to Jellyfin: it can
      * silently select a lower-resolution rendition and make the picture look soft.
      */
     static int jellyfinMaxHeight(Context c) {
@@ -1494,7 +1494,7 @@ public class PlayerActivity extends Activity {
     // The stream's own requests go through WARP like the page's did (and straight out for LAN or a site on the bypass list)
     void routeThroughWarp() {
         // Jellyfin uses its dedicated same-Wi-Fi transport; do not install or depend
-        // on StreamHub's global WARP proxy for this playback session.
+        // on the legacy global proxy for this playback session.
         if (getIntent().hasExtra("jellyfinItemId")) return;
         previousProxy = ProxySelector.getDefault();
         final String jellyfinHost;
@@ -1632,7 +1632,7 @@ public class PlayerActivity extends Activity {
                     return length;
                 } catch (Exception blocked) {
                     try { upstream.close(); } catch (Exception ignored) { }
-                    throw new IOException("Media redirect was blocked by StreamHub network policy", blocked);
+                    throw new IOException("Media redirect was blocked by Jelly Lokal network policy", blocked);
                 }
             }
             @Override public int read(byte[] buffer, int offset, int length) throws IOException {
@@ -1645,7 +1645,7 @@ public class PlayerActivity extends Activity {
             }
             @Override public void close() throws IOException { upstream.close(); }
         };
-        // Keep AnantPlay's Unpng transport compatibility: some sites wrap video chunks as PNG images.
+        // Keep legacy PNG-wrapped media transport compatibility: some sites wrap video chunks as PNG images.
         DataSource.Factory pieces = () -> new Unwrapped(guardedWeb.createDataSource());
         DataSource.Factory data = new androidx.media3.datasource.DefaultDataSource.Factory(this, pieces);   // downloaded subtitles are local files
 
@@ -1657,7 +1657,7 @@ public class PlayerActivity extends Activity {
         declaredMime = declaredMime.toLowerCase(Locale.ROOT).trim();
         // Keep explicit manifest types for playlist/container formats that need routing. For ordinary files,
         // let Media3 sniff the actual response bytes: scraper MIME labels are often generic or wrong, and
-        // PNG-wrapped AnantPlay segments may unwrap to MPEG-TS even when the addon called them MP4.
+        // PNG-wrapped legacy media segments may unwrap to MPEG-TS even when the addon called them MP4.
         String mime = getIntent().getBooleanExtra("dash", false) || declaredMime.contains("dash") || declaredMime.equals(MimeTypes.APPLICATION_MPD)
             ? MimeTypes.APPLICATION_MPD
             : mediaPath.endsWith(".m3u8") || declaredMime.contains("mpegurl") || declaredMime.contains("m3u8") ? MimeTypes.APPLICATION_M3U8
@@ -1868,7 +1868,7 @@ public class PlayerActivity extends Activity {
             @Override public void onPlayerError(PlaybackException e) {
                 if (reconnect(e)) return;
                 // Some Nuvio providers expose an extension-labeled endpoint whose bytes are not
-                // a valid MP4/known container. Fall back once to StreamHub's embedded WebView
+                // a valid MP4/known container. Fall back once to the legacy embedded WebView
                 // media controls instead of leaving the user at an unsupported-container error.
                 if ("ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED".equals(e.getErrorCodeName())
                     && getIntent().getBooleanExtra("nuvio_stream", false)
@@ -2033,7 +2033,7 @@ public class PlayerActivity extends Activity {
                     });
                 }
                 new AlertDialog.Builder(PlayerActivity.this)
-                    .setTitle("StreamHub tidak bisa memutar")
+                    .setTitle("Jelly Lokal tidak bisa memutar")
                     .setView(errorBox)
                     .setPositiveButton("Tutup", (dialog, which) -> {
                         setResult(RESULT_CANCELED);
@@ -2043,7 +2043,7 @@ public class PlayerActivity extends Activity {
                         android.content.ClipboardManager clipboard =
                             (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                         if (clipboard != null) clipboard.setPrimaryClip(
-                            android.content.ClipData.newPlainText("StreamHub playback error", detail.toString()));
+                            android.content.ClipData.newPlainText("Jelly Lokal playback error", detail.toString()));
                         Toast.makeText(PlayerActivity.this, "Kode error disalin", Toast.LENGTH_SHORT).show();
                         setResult(RESULT_CANCELED);
                         finish();
@@ -2062,7 +2062,7 @@ public class PlayerActivity extends Activity {
                             android.content.ClipboardManager clipboard =
                                 (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                             if (clipboard != null) clipboard.setPrimaryClip(
-                                android.content.ClipData.newPlainText("StreamHub playback error", detail.toString()));
+                                android.content.ClipData.newPlainText("Jelly Lokal playback error", detail.toString()));
                             Toast.makeText(PlayerActivity.this, "Kode error disalin", Toast.LENGTH_SHORT).show();
                             setResult(RESULT_CANCELED);
                         }
@@ -2135,7 +2135,7 @@ public class PlayerActivity extends Activity {
     // after Android has applied the new configuration and window insets.
 
     // Keep the same ExoPlayer instance when Android reports a rotation/configuration change.
-    // The StreamHub player root owns immersive flags; this callback only remeasures it.
+    // The player root owns immersive flags; this callback only remeasures it.
     @Override public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
         if (playerRoot == null) return;
@@ -2240,7 +2240,7 @@ public class PlayerActivity extends Activity {
 
     // Clear only transient video gesture state before changing zoom.
     // Do not intercept or re-route touch events; the player surface remains the
-    // sole gesture path, matching the StreamHub player.
+    // sole gesture path, matching the established player controls.
 
 
     void cycleZoom() {
@@ -3499,7 +3499,7 @@ public class PlayerActivity extends Activity {
                         : fetched.ext.equals("srt") ? MimeTypes.APPLICATION_SUBRIP : MimeTypes.TEXT_SSA;
                     MediaItem.SubtitleConfiguration.Builder config = new MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(fetched.file))
                         .setId("addon-local-" + i).setMimeType(mime).setLanguage(lang)
-                        .setLabel(label + " · StreamHub");
+                        .setLabel(label + " · Jelly Lokal");
                     if (local.isEmpty()) config.setSelectionFlags(C.SELECTION_FLAG_DEFAULT);
                     local.add(config.build());
                 } catch (Exception e) {
@@ -3572,7 +3572,7 @@ public class PlayerActivity extends Activity {
             connection.setReadTimeout(20000);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Accept", "text/plain, text/vtt, */*");
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36 StreamHub/1.0");
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36 JellyLokal/1.0");
             boolean sameOrigin = sameHttpOrigin(original, current);
             java.util.Iterator<String> it = initialHeaders.keys();
             while (it.hasNext()) {
@@ -4000,7 +4000,7 @@ public class PlayerActivity extends Activity {
         }
     }
 
-    // ---- Cast (phone): send this video to an AnantPlay TV on the same Wi-Fi, then be its remote ----
+    // ---- Cast (phone): send this video to a compatible receiver on the same Wi-Fi, then be its remote ----
 
     void pickTv() {
         java.util.List<String[]> list = Cast.targets();
@@ -4015,14 +4015,14 @@ public class PlayerActivity extends Activity {
         });
     }
 
-    /** t = {label, "cast" or "app", name, host:port}: Google Cast through the phone, or StreamHub on the TV. */
+    /** t = {label, "cast" or "app", name, host:port}: Google Cast through the phone, or the receiver app on the TV. */
     void castTo(String[] t) {
         if ("app".equals(t[1]) && Cast.pairedToken(t[3]).isEmpty()) {
             android.widget.EditText code = new android.widget.EditText(this);
             code.setSingleLine(true);
             code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
             code.setHint("8-digit code shown in the TV notification");
-            new AlertDialog.Builder(this).setTitle("Pair with " + t[2]).setMessage("Enter the pairing code displayed in the StreamHub notification on the TV.")
+            new AlertDialog.Builder(this).setTitle("Pair with " + t[2]).setMessage("Enter the pairing code displayed in the receiver app notification on the TV.")
                 .setView(code).setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton("Pair", (d, w) -> {
                     String entered = code.getText().toString().trim();
