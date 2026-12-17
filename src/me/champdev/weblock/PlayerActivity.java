@@ -385,7 +385,7 @@ public class PlayerActivity extends Activity {
                 if (sources == null || sources.length() == 0) throw new IOException("Jellyfin returned no media source");
                 JSONObject source = JellyfinPlayback.selectSource(sources);
                 String sourceId = source.optString("Id", "");
-                String streamUrl = JellyfinPlayback.streamUrl(host, itemId, auth, source);
+                String streamUrl = JellyfinPlayback.streamUrl(host, itemId, source);
                 String playMethod = JellyfinPlayback.playMethod(source);
                 org.json.JSONArray streams = source.optJSONArray("MediaStreams");
                 if (streams == null) streams = new org.json.JSONArray();
@@ -3916,7 +3916,7 @@ public class PlayerActivity extends Activity {
         Intent in = getIntent();
         String host = in.getStringExtra("jellyfinServer");
         String itemId = in.getStringExtra("jellyfinItemId");
-        String authToken = in.getStringExtra("jellyfinToken");
+        String authToken = SecretStore.get(this, "jellyfin_token");
         if (host == null || itemId == null || authToken == null || jellyfinStopped) return;
         if (event.equals("Playing")) {
             if (jellyfinStarted || jellyfinStartPending) return;
