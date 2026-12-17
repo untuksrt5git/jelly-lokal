@@ -47,7 +47,7 @@ The player is a shared implementation transplanted from the earlier StreamHub pl
 | Browser / page integration | `WebActivity.active` is consulted for page title, server/quality selection, show metadata, stream changes, subtitle lookup and episode flow. Several callbacks return to the active page. | Legacy-only but widely coupled. Must replace page-derived state with Jellyfin intent/metadata before detaching `WebActivity.java`. |
 | Nuvio / addon fallback | Non-Jellyfin URL guard, Nuvio-specific unsupported-container WebView fallback, HTTP/DNS provider failover and next-provider intents in `onPlayerError()`; `NuvioResolverActivity` and `NuvioNetworkGuard`. | Legacy-only. The Jellyfin media path is separately validated by `JellyfinNetworkPolicy`; preserve that boundary while removing non-Jellyfin retries. |
 | WARP / generic transport | `routeThroughWarp()`, `PublicMediaDataSource` and legacy proxy restoration. | Legacy-only. Audit global proxy restoration and source factory selection before detaching. |
-| Casting | `chipCast`, `pickTv()`, `castTo()`, `castToConnected()`, `openRemote()`, `onActivityResult(REQ_CAST)`, and the PIP guard. | Optional legacy feature. Not part of Jellyfin playback/reporting; can be removed only as one complete UI + lifecycle group. |
+| Casting | The old player button, receiver pairing, remote activity-result and PIP guard, plus the Home overlay-permission row. | **Detached in phase 5.** Build #204 excludes `Cast`, `Chromecast` and `Dlna`; their source files are removed in this commit. |
 | Third-party scrobbling | Simkl, PunchPlay, Trakt and anime-list calls were previously made on Ready, play/pause, Ended and `onDestroy()`. | **Detached in phase 4.** Jellyfin `Playing / Progress / Stopped` remains owned by `JellyfinPlaybackReporter` and its call sites are unchanged. |
 | Subtitle / audio / resume | Media3 native Jellyfin tracks, `jellyfinAudioStreamIndex` / `jellyfinSubtitleStreamIndex`, side-loaded subtitle selection, local upload, `Subs`, `SubFetch`, `SubSync`, resume and seek callbacks. | Shared/core playback behavior. Retain unless a dedicated replacement has equivalent track/reporting tests. |
 
@@ -80,6 +80,12 @@ The Playing / Progress / Stopped session-report lifecycle has been moved from Pl
 
 The Android build now invokes javac from the five components registered in AndroidManifest.xml: App, JellyfinActivity, PlayerActivity, DownloadsActivity and DownloadService. The source path is src:build, so javac follows compile-time dependencies automatically. This avoids a manually maintained list of helper files and makes new compile-time dependencies visible to the compiler.
 
-**Measured baseline (Build #196):** javac compiled 204 class files and every top-level Java class under `src/me/champdev/weblock` remained in the compile graph. Build #198 passed with the same code closure before phase 4. The removal of the third-party scrobbling branch must be measured again by CI; no reduction is claimed until the compiler report confirms it.
+**Measured dependency-closure changes:**
+
+- Build #198 (before method-level separation): 204 compiled classes.
+- Build #200 (third-party scrobbling removed from `PlayerActivity`): 203 compiled classes; `AnimeSync` was excluded.
+- Build #204 (disabled Cast UI/lifecycle detached): 191 compiled classes; `Cast`, `Chromecast` and `Dlna` were excluded. The APK ZIP artifact was 5,990,004 bytes (SHA-256 `4233c8f6a1eb72295838a16a1a254d8359bd9445d5fc8a0c5e1a1b1293909178`). Both push and PR validation succeeded.
+
+The active player marker `PlayerActivity.current` remains intentionally: `WebActivity` still reads it in a legacy callback guard. A first attempt to remove that field failed compilation; the field and its onCreate/onDestroy lifecycle were restored without restoring the Cast feature.
 
 Runtime-only or reflection-only dependencies still require explicit audit. Before deleting more source files, detach the legacy branches from PlayerActivity and inspect any class-name strings/callbacks that could load optional code dynamically. Keep the current source closure intact until that method-level split has its own passing build and playback regression test.
