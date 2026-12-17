@@ -51,12 +51,15 @@ public final class JellyfinActivity extends Activity {
     volatile int posterGeneration = 0;
     final String deviceId = "JellyLokal-Jellyfin-Android";
 
-    // Keep the random shelf stable for 30 minutes while the app process stays alive.
-    private static final long RANDOM_MOVIE_CACHE_TTL_MS = 30L * 60L * 1000L;
+    // The last random selection is retained only as a fast placeholder; every Movies entry refreshes it.
     private static final Object RANDOM_MOVIE_CACHE_LOCK = new Object();
     private static String randomMovieCacheKey = "";
     private static String randomMovieCacheJson = "";
-    private static long randomMovieCacheAt;
+    private boolean initialResumePending = true;
+    private boolean randomMovieLoading = false;
+    private int randomMovieRequestGeneration = 0;
+    private LinearLayout randomMovieStrip;
+    private TextView randomShuffleButton;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -105,6 +108,20 @@ public final class JellyfinActivity extends Activity {
                 list.post(() -> { if (!isFinishing()) openItemDetail(openItemId, selectedTitle); });
             }
         } else connectionDialog();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        // onCreate() already loads the first selection. Only refresh on later returns,
+        // such as coming back from the native player or another Activity.
+        if (initialResumePending) {
+            initialResumePending = false;
+            return;
+        }
+        if (!isFinishing() && "Movie".equals(libraryType) && searchTerm.isEmpty()
+                && randomMovieStrip != null && randomMovieStrip.isAttachedToWindow()) {
+            refreshRandomMovies();
+        }
     }
 
     int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -553,7 +570,7 @@ public final class JellyfinActivity extends Activity {
         final int generation = requestGeneration;
         if (!searchTerm.isEmpty()) return;
 
-        // Fixed hosts keep row order deterministic even when the API responses finish at different times.
+        // Fixed hosts keep row order deterministic even when API responses finish at different times.
         LinearLayout highlights = new LinearLayout(this);
         highlights.setOrientation(LinearLayout.VERTICAL);
         LinearLayout resumeHost = new LinearLayout(this);
@@ -567,8 +584,7 @@ public final class JellyfinActivity extends Activity {
         if ("Movie".equals(libraryType)) highlights.addView(randomHost);
         list.addView(highlights, 0);
 
-        // Existing highlights load independently from the random shelf so a slow random
-        // query can never delay Continue Watching or Newly Added.
+        // Existing shelves load independently; a random refresh never reloads either one.
         App.io.execute(() -> {
             try {
                 JSONObject resume = request("GET", "/Users/" + userId + "/Items/Resume", null,
@@ -587,45 +603,181 @@ public final class JellyfinActivity extends Activity {
             } catch (Exception ignored) { }
         });
 
-        // The random movie shelf belongs to the Jellyfin library screen (this Activity),
-        // not Home.java, which is not the launcher screen in the Jelly Lokal app.
-        if (!"Movie".equals(libraryType)) return;
-        final String cacheKey = server + "\n" + userId;
-        JSONArray cached = null;
-        synchronized (RANDOM_MOVIE_CACHE_LOCK) {
-            long age = android.os.SystemClock.elapsedRealtime() - randomMovieCacheAt;
-            if (cacheKey.equals(randomMovieCacheKey) && randomMovieCacheAt > 0
-                    && age >= 0 && age < RANDOM_MOVIE_CACHE_TTL_MS && !randomMovieCacheJson.isEmpty()) {
-                try { cached = new JSONArray(randomMovieCacheJson); }
-                catch (Exception invalidCache) { randomMovieCacheJson = ""; randomMovieCacheAt = 0; }
-            }
-        }
-        if (cached != null && cached.length() > 0) {
-            addHighlightRow(randomHost, "FILM ACAK · JELLYFIN", cached, false);
+        if (!"Movie".equals(libraryType)) {
+            randomMovieStrip = null;
+            randomShuffleButton = null;
             return;
         }
 
+        // Show the last selection immediately, then always ask Jellyfin for a fresh random set.
+        JSONArray cached = null;
+        String cacheKey = server + "\n" + userId;
+        synchronized (RANDOM_MOVIE_CACHE_LOCK) {
+            if (cacheKey.equals(randomMovieCacheKey) && !randomMovieCacheJson.isEmpty()) {
+                try { cached = new JSONArray(randomMovieCacheJson); }
+                catch (Exception invalidCache) { randomMovieCacheJson = ""; randomMovieCacheKey = ""; }
+            }
+        }
+        buildRandomMovieShelf(randomHost, cached);
+        refreshRandomMovies();
+    }
+
+    void buildRandomMovieShelf(LinearLayout parent, JSONArray cached) {
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+
+        TextView title = text("FILM ACAK · JELLYFIN", 14);
+        title.setTextColor(accent());
+        title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+
+        randomShuffleButton = actionChip("↻ ACAK", 12, cardHi());
+        randomShuffleButton.setContentDescription("Acak ulang pilihan film Jellyfin");
+        randomShuffleButton.setOnClickListener(v -> refreshRandomMovies());
+        header.addView(randomShuffleButton, new LinearLayout.LayoutParams(-2, dp(36)));
+        parent.addView(header);
+
+        android.widget.HorizontalScrollView horizontal = new android.widget.HorizontalScrollView(this);
+        horizontal.setHorizontalScrollBarEnabled(false);
+        horizontal.setFillViewport(false);
+        randomMovieStrip = new LinearLayout(this);
+        randomMovieStrip.setOrientation(LinearLayout.HORIZONTAL);
+        horizontal.addView(randomMovieStrip);
+        parent.addView(horizontal);
+
+        if (cached != null && cached.length() > 0) populateRandomMovieStrip(cached);
+        else showRandomMovieMessage("Memuat pilihan acak…");
+    }
+
+    void showRandomMovieMessage(String message) {
+        if (randomMovieStrip == null) return;
+        randomMovieStrip.removeAllViews();
+        TextView note = text(message, 12);
+        note.setTextColor(muted());
+        note.setPadding(dp(8), dp(8), dp(8), dp(12));
+        randomMovieStrip.addView(note);
+    }
+
+    void refreshRandomMovies() {
+        if (randomMovieLoading || randomMovieStrip == null || isFinishing()
+                || !"Movie".equals(libraryType) || !searchTerm.isEmpty()
+                || server == null || server.isEmpty() || token == null || token.isEmpty()
+                || userId == null || userId.isEmpty()) return;
+
+        randomMovieLoading = true;
+        final int generation = ++randomMovieRequestGeneration;
+        final String cacheKey = server + "\n" + userId;
+        final String requestUserId = userId;
+        if (randomShuffleButton != null) {
+            randomShuffleButton.setText("MEMUAT…");
+            randomShuffleButton.setEnabled(false);
+            randomShuffleButton.setAlpha(0.65f);
+        }
+        if (randomMovieStrip.getChildCount() == 0)
+            showRandomMovieMessage("Memuat pilihan acak…");
+
         App.io.execute(() -> {
             try {
-                JSONObject random = request("GET", "/Users/" + android.net.Uri.encode(userId) + "/Items", null,
+                JSONObject random = request("GET", "/Users/" + android.net.Uri.encode(requestUserId) + "/Items", null,
                     "Recursive=true&IncludeItemTypes=Movie&SortBy=Random&Limit=12&Fields=ProductionYear%2CRunTimeTicks%2CUserData");
-                JSONArray randomItems = random.optJSONArray("Items");
-                if (randomItems == null || randomItems.length() == 0) return;
-                String serialized = randomItems.toString();
-                synchronized (RANDOM_MOVIE_CACHE_LOCK) {
-                    randomMovieCacheKey = cacheKey;
-                    randomMovieCacheJson = serialized;
-                    randomMovieCacheAt = android.os.SystemClock.elapsedRealtime();
+                JSONArray responseItems = random.optJSONArray("Items");
+                if (responseItems == null || responseItems.length() == 0)
+                    throw new java.io.IOException("Jellyfin tidak mengembalikan film acak");
+                // Take a bounded snapshot before handing it to the UI thread.
+                JSONArray result = new JSONArray();
+                java.util.HashSet<String> seen = new java.util.HashSet<>();
+                for (int i = 0; i < responseItems.length() && result.length() < 12; i++) {
+                    JSONObject item = responseItems.optJSONObject(i);
+                    if (item == null) continue;
+                    String id = item.optString("Id", "");
+                    String name = item.optString("Name", "").trim();
+                    if (id.isEmpty() || name.isEmpty() || !seen.add(id)) continue;
+                    result.put(item);
                 }
+                if (result.length() == 0) throw new java.io.IOException("Tidak ada film yang bisa ditampilkan");
                 runOnUiThread(() -> {
-                    if (generation != requestGeneration || isFinishing() || !searchTerm.isEmpty()
-                            || !"Movie".equals(libraryType)) return;
-                    addHighlightRow(randomHost, "FILM ACAK · JELLYFIN", randomItems, false);
+                    if (generation != randomMovieRequestGeneration) return;
+                    randomMovieLoading = false;
+                    if (isFinishing() || !cacheKey.equals(server + "\n" + userId)
+                            || !"Movie".equals(libraryType) || randomMovieStrip == null) {
+                        restoreRandomShuffleButton();
+                        return;
+                    }
+                    synchronized (RANDOM_MOVIE_CACHE_LOCK) {
+                        randomMovieCacheKey = cacheKey;
+                        randomMovieCacheJson = result.toString();
+                    }
+                    populateRandomMovieStrip(result);
+                    restoreRandomShuffleButton();
                 });
-            } catch (Exception ignored) {
-                // Keep the library usable if the optional random shelf is unavailable.
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (generation != randomMovieRequestGeneration) return;
+                    randomMovieLoading = false;
+                    restoreRandomShuffleButton();
+                    if (randomMovieStrip != null && randomMovieStrip.getChildCount() == 0)
+                        showRandomMovieMessage("Gagal memuat film acak. Tekan ACAK untuk mencoba lagi.");
+                });
             }
         });
+    }
+
+    void restoreRandomShuffleButton() {
+        if (randomShuffleButton == null) return;
+        randomShuffleButton.setText("↻ ACAK");
+        randomShuffleButton.setEnabled(true);
+        randomShuffleButton.setAlpha(1f);
+    }
+
+    void populateRandomMovieStrip(JSONArray items) {
+        if (randomMovieStrip == null) return;
+        randomMovieStrip.removeAllViews();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        int shelfPosterWidth = landscapePhone() ? dp(118) : compactPhoneLayout() ? dp(92) : dp(104);
+        for (int i = 0; i < items.length() && seen.size() < 12; i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null) continue;
+            String id = item.optString("Id", "");
+            String name = item.optString("Name", "").trim();
+            if (id.isEmpty() || name.isEmpty() || !seen.add(id)) continue;
+            String year = item.isNull("ProductionYear") ? "" : item.optString("ProductionYear", "");
+
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(4), dp(4), dp(4), dp(8));
+            ImageView poster = new ImageView(this);
+            poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            poster.setBackground(Home.rounded(cardHi(), dp(8)));
+            card.addView(poster, new LinearLayout.LayoutParams(shelfPosterWidth, shelfPosterWidth * 3 / 2));
+            TextView caption = text(name + (year.isEmpty() ? "" : "\n" + year), 11);
+            caption.setMaxLines(2);
+            caption.setWidth(shelfPosterWidth);
+            card.addView(caption);
+            card.setOnClickListener(v -> openItemDetail(id, name));
+            randomMovieStrip.addView(card);
+
+            String imageKey = "jellyfin-shelf:" + server + ":" + id + "@240";
+            poster.setTag(imageKey);
+            android.graphics.Bitmap cached = Home.images.get(imageKey);
+            if (cached != null) {
+                poster.setImageBitmap(cached);
+            } else {
+                posterIo.execute(() -> {
+                    try {
+                        android.graphics.Bitmap bitmap = loadPrimaryImage(id, 240);
+                        if (bitmap == null) return;
+                        Home.images.put(imageKey, bitmap);
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && imageKey.equals(poster.getTag()))
+                                poster.setImageBitmap(bitmap);
+                        });
+                    } catch (Exception ignored) { }
+                });
+            }
+        }
+        if (randomMovieStrip.getChildCount() == 0)
+            showRandomMovieMessage("Tidak ada film yang bisa ditampilkan.");
     }
 
     void addHighlightRow(LinearLayout parent, String heading, JSONArray items, boolean withProgress) {
@@ -647,7 +799,7 @@ public final class JellyfinActivity extends Activity {
                 progress.setMax(100); progress.setProgress(duration > 0 ? (int)Math.max(0, Math.min(100, position * 100L / duration)) : 0);
                 card.addView(progress, new LinearLayout.LayoutParams(shelfPosterWidth, dp(4)));
             }
-            TextView caption = text(name + (year.isEmpty() ? "" : "\\n" + year), 11); caption.setMaxLines(2); caption.setWidth(shelfPosterWidth); card.addView(caption);
+            TextView caption = text(name + (year.isEmpty() ? "" : "\n" + year), 11); caption.setMaxLines(2); caption.setWidth(shelfPosterWidth); card.addView(caption);
             card.setOnClickListener(v -> openItemDetail(id, name)); strip.addView(card);
             posterIo.execute(() -> {
                 try {
@@ -657,27 +809,6 @@ public final class JellyfinActivity extends Activity {
             });
         }
         horizontal.addView(strip); parent.addView(horizontal);
-    }
-
-    void openItemDetail(String itemId, String title) {
-        final int generation = ++detailGeneration;
-        status.setText("Loading details…");
-        App.io.execute(() -> {
-            try {
-                JSONObject item = request("GET", "/Users/" + userId + "/Items/" + itemId, null, "Fields=Overview%2CGenres%2CProductionYear%2CRunTimeTicks%2CUserData");
-                runOnUiThread(() -> {
-                    if (generation != detailGeneration || isFinishing()) return;
-                    String overview = item.optString("Overview", "No description available.");
-                    String type = item.optString("Type");
-                    String year = item.optString("ProductionYear");
-                    String summary = (year.isEmpty() ? "" : year + " · ") + type + "\\n\\n" + android.text.Html.fromHtml(overview).toString();
-                    AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setMessage(summary)
-                        .setNegativeButton("Close", null)
-                        .setPositiveButton("Play", (d,w) -> { if ("Series".equals(type)) loadSeasons(itemId, title); else play(itemId, title); }).create();
-                    dialog.show();
-                });
-            } catch (Exception e) { runOnUiThread(() -> { if (generation == detailGeneration && !isFinishing()) status.setText("Detail error: " + e.getMessage()); }); }
-        });
     }
 
     void addPoster(String itemId, String title, String year, Runnable action) {
@@ -796,7 +927,10 @@ public final class JellyfinActivity extends Activity {
     }
     @Override protected void onDestroy() {
         // Ignore any queued poster/UI callbacks from this Activity after rotation or exit.
-        requestGeneration++; detailGeneration++; posterGeneration++;
+        requestGeneration++; detailGeneration++; posterGeneration++; randomMovieRequestGeneration++;
+        randomMovieLoading = false;
+        randomMovieStrip = null;
+        randomShuffleButton = null;
         super.onDestroy();
     }
 
