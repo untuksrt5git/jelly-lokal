@@ -610,6 +610,10 @@ public class PlayerActivity extends Activity {
         texture = new android.view.TextureView(this);
         texture.setVisibility(View.GONE);
         root.addView(texture, new FrameLayout.LayoutParams(-1, -1));
+        // SurfaceView/TextureView own the video touch stream. A listener on the
+        // parent FrameLayout never reliably receives gestures over the video.
+        surface.setOnTouchListener(this::swipe);
+        texture.setOnTouchListener(this::swipe);
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             fit();
             if (r - l != or - ol) {
@@ -1005,7 +1009,6 @@ public class PlayerActivity extends Activity {
             return in;
         });
         root.setOnClickListener(v -> { if (hudTapRestored) { hudTapRestored = false; return; } if (panel != null) closePanel(); else if (controls.getVisibility() == View.VISIBLE) hideControls(); else showControls(); });
-        root.setOnTouchListener(this::swipe);
         setContentView(root);
         // The player root is the single owner of immersive flags. Do not let the
         // decor view independently overwrite them when focus returns after rotation.
@@ -1106,6 +1109,14 @@ public class PlayerActivity extends Activity {
         if (taps == null) taps = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
 
+            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                if (hudTapRestored) { hudTapRestored = false; return true; }
+                if (panel != null) closePanel();
+                else if (controls.getVisibility() == View.VISIBLE) hideControls();
+                else showControls();
+                return true;
+            }
+
             // Hold: the right half plays at 2x, the left half goes back at 2x, until you let go
             @Override public void onLongPress(MotionEvent e) {
                 if (swipeKind != 0 || player == null || player.isCurrentMediaItemLive()) return;
@@ -1135,7 +1146,9 @@ public class PlayerActivity extends Activity {
                 downY = ev.getY();
                 swipeKind = 0;
                 centerScrubbing = false;
-                return false;
+                // Consume DOWN so Android keeps delivering MOVE/UP to this
+                // listener; returning false here silently disables swipe gestures.
+                return true;
             case MotionEvent.ACTION_MOVE: {
                 if (centerScrubbing) {
                     if (player == null || player.isCurrentMediaItemLive()) return true;
@@ -1153,7 +1166,7 @@ public class PlayerActivity extends Activity {
                     scrubHud.setVisibility(View.VISIBLE);
                     return true;
                 }
-                if (swipeKind < 0) return false;
+                if (swipeKind < 0) return true;
                 float dx = ev.getX() - downX, dy = ev.getY() - downY;
                 if (swipeKind == 0) {
                     float slop = dp(14);
@@ -1178,10 +1191,10 @@ public class PlayerActivity extends Activity {
                                 return true;
                             }
                         }
-                        swipeKind = -1; return false;
+                        swipeKind = -1; return true;
                     }
-                    if (Math.abs(dy) < slop) return false;
-                    if (!swipeOn() || downX < dp(28) || downX > v.getWidth() - dp(28)) { swipeKind = -1; return false; }   // off in Settings, or the screen's edge (the system's back swipe)
+                    if (Math.abs(dy) < slop) return true;
+                    if (!swipeOn() || downX < dp(28) || downX > v.getWidth() - dp(28)) { swipeKind = -1; return true; }   // off in Settings, or the screen's edge (the system's back swipe)
                     swipeKind = downX < v.getWidth() / 2f ? 1 : 2;
                     startLevel = swipeKind == 1 ? brightnessNow() : volumeNow();
                     MotionEvent c = MotionEvent.obtain(ev);   // the view saw a press: end it so it does not count as a tap
@@ -1225,7 +1238,7 @@ public class PlayerActivity extends Activity {
                 return was;
             }
             default:
-                return swipeKind > 0;
+                return true;
         }
     }
 
