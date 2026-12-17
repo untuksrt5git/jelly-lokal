@@ -52,6 +52,13 @@ public final class JellyfinActivity extends Activity {
     volatile int posterGeneration = 0;
     final String deviceId = "JellyLokal-Jellyfin-Android";
 
+    // Keep the random shelf stable for 30 minutes while the app process stays alive.
+    private static final long RANDOM_MOVIE_CACHE_TTL_MS = 30L * 60L * 1000L;
+    private static final Object RANDOM_MOVIE_CACHE_LOCK = new Object();
+    private static String randomMovieCacheKey = "";
+    private static String randomMovieCacheJson = "";
+    private static long randomMovieCacheAt;
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         android.content.SharedPreferences p = getSharedPreferences("jellyfin", MODE_PRIVATE);
@@ -589,6 +596,24 @@ public final class JellyfinActivity extends Activity {
 
     void loadHighlights() {
         final int generation = requestGeneration;
+        if (!searchTerm.isEmpty()) return;
+
+        // Fixed hosts keep row order deterministic even when the API responses finish at different times.
+        LinearLayout highlights = new LinearLayout(this);
+        highlights.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout resumeHost = new LinearLayout(this);
+        resumeHost.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout recentHost = new LinearLayout(this);
+        recentHost.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout randomHost = new LinearLayout(this);
+        randomHost.setOrientation(LinearLayout.VERTICAL);
+        highlights.addView(resumeHost);
+        highlights.addView(recentHost);
+        if ("Movie".equals(libraryType)) highlights.addView(randomHost);
+        list.addView(highlights, 0);
+
+        // Existing highlights load independently from the random shelf so a slow random
+        // query can never delay Continue Watching or Newly Added.
         App.io.execute(() -> {
             try {
                 JSONObject resume = request("GET", "/Users/" + userId + "/Items/Resume", null,
@@ -598,13 +623,53 @@ public final class JellyfinActivity extends Activity {
                 JSONArray resumeItems = resume.optJSONArray("Items");
                 JSONArray recentItems = recent.optJSONArray("Items");
                 runOnUiThread(() -> {
-                    if (generation != requestGeneration || !searchTerm.isEmpty()) return;
-                    LinearLayout highlights = new LinearLayout(this); highlights.setOrientation(LinearLayout.VERTICAL);
-                    if (resumeItems != null && resumeItems.length() > 0) addHighlightRow(highlights, "CONTINUE WATCHING", resumeItems, true);
-                    if (recentItems != null && recentItems.length() > 0) addHighlightRow(highlights, "NEWLY ADDED", recentItems, false);
-                    if (highlights.getChildCount() > 0) list.addView(highlights, 0);
+                    if (generation != requestGeneration || isFinishing() || !searchTerm.isEmpty()) return;
+                    if (resumeItems != null && resumeItems.length() > 0)
+                        addHighlightRow(resumeHost, "CONTINUE WATCHING", resumeItems, true);
+                    if (recentItems != null && recentItems.length() > 0)
+                        addHighlightRow(recentHost, "NEWLY ADDED", recentItems, false);
                 });
             } catch (Exception ignored) { }
+        });
+
+        // The random movie shelf belongs to the Jellyfin library screen (this Activity),
+        // not Home.java, which is not the launcher screen in the Jelly Lokal app.
+        if (!"Movie".equals(libraryType)) return;
+        final String cacheKey = server + "\n" + userId;
+        JSONArray cached = null;
+        synchronized (RANDOM_MOVIE_CACHE_LOCK) {
+            long age = android.os.SystemClock.elapsedRealtime() - randomMovieCacheAt;
+            if (cacheKey.equals(randomMovieCacheKey) && randomMovieCacheAt > 0
+                    && age >= 0 && age < RANDOM_MOVIE_CACHE_TTL_MS && !randomMovieCacheJson.isEmpty()) {
+                try { cached = new JSONArray(randomMovieCacheJson); }
+                catch (Exception invalidCache) { randomMovieCacheJson = ""; randomMovieCacheAt = 0; }
+            }
+        }
+        if (cached != null && cached.length() > 0) {
+            addHighlightRow(randomHost, "FILM ACAK · JELLYFIN", cached, false);
+            return;
+        }
+
+        App.io.execute(() -> {
+            try {
+                JSONObject random = request("GET", "/Users/" + android.net.Uri.encode(userId) + "/Items", null,
+                    "Recursive=true&IncludeItemTypes=Movie&SortBy=Random&Limit=12&Fields=ProductionYear%2CRunTimeTicks%2CUserData");
+                JSONArray randomItems = random.optJSONArray("Items");
+                if (randomItems == null || randomItems.length() == 0) return;
+                String serialized = randomItems.toString();
+                synchronized (RANDOM_MOVIE_CACHE_LOCK) {
+                    randomMovieCacheKey = cacheKey;
+                    randomMovieCacheJson = serialized;
+                    randomMovieCacheAt = android.os.SystemClock.elapsedRealtime();
+                }
+                runOnUiThread(() -> {
+                    if (generation != requestGeneration || isFinishing() || !searchTerm.isEmpty()
+                            || !"Movie".equals(libraryType)) return;
+                    addHighlightRow(randomHost, "FILM ACAK · JELLYFIN", randomItems, false);
+                });
+            } catch (Exception ignored) {
+                // Keep the library usable if the optional random shelf is unavailable.
+            }
         });
     }
 
