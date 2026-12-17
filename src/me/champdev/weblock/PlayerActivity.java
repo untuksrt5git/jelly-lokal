@@ -868,7 +868,7 @@ public class PlayerActivity extends Activity {
             bottomBar.setPadding(pad2 + l, dp(30), pad2 + r, dp(10) + bt);
             return in;
         });
-        root.setOnClickListener(v -> { if (panel != null) closePanel(); else if (controls.getVisibility() == View.VISIBLE) hideControls(); else showControls(); });
+        root.setOnClickListener(v -> { if (hudTapRestored) { hudTapRestored = false; return; } if (panel != null) closePanel(); else if (controls.getVisibility() == View.VISIBLE) hideControls(); else showControls(); });
         root.setOnTouchListener(this::swipe);
         setContentView(root);
         root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
@@ -1055,11 +1055,17 @@ public class PlayerActivity extends Activity {
                         update();
                         App.main.postDelayed(() -> { if (player != null) savePosition(); }, 400);
                     } else update();
+                    if (controls.getVisibility() == View.VISIBLE)
+                        hideAt = System.currentTimeMillis() + (inRow() ? 8000 : 3500);
                     notice.setVisibility(View.GONE);
                     return true;
                 }
                 boolean was = finishedKind == 1 || finishedKind == 2;
-                if (was) App.main.postDelayed(() -> gesture.setVisibility(View.GONE), 600);
+                if (was) {
+                    if (controls.getVisibility() == View.VISIBLE)
+                        hideAt = System.currentTimeMillis() + (inRow() ? 8000 : 3500);
+                    App.main.postDelayed(() -> gesture.setVisibility(View.GONE), 600);
+                }
                 return was;
             }
             default:
