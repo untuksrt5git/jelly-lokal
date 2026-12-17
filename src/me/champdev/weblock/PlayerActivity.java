@@ -798,7 +798,8 @@ public class PlayerActivity extends Activity {
         chipScroll.setFillViewport(true);
         chipScroll.setClipChildren(false);
         chipScroll.setClipToPadding(false);
-        chipScroll.setPadding(0, 0, dp(8), 0);
+        // Reserve a visible safe-area gutter after the final Settings/More icon.
+        chipScroll.setPadding(dp(4), 0, dp(16), 0);
         chipRow = new LinearLayout(this);
         chipRow.setGravity(Gravity.CENTER_VERTICAL);
         chipRow.setPadding(0, dp(4), 0, dp(4));   // room for the focus ring, top and bottom
@@ -866,7 +867,7 @@ public class PlayerActivity extends Activity {
                 float value = (Float) v.getTag();
                 // A speed selection is a completed control action, not a continuation
                 // of a swipe/seek gesture. Clear stale gesture flags before updating UI.
-                resetVideoGestureStateForZoom();
+                resetControlAndGestureStateAfterAction(v);
                 player.setPlaybackSpeed(value);
                 speedRailExpanded = false;
                 updateSpeedRailVisibility();
@@ -1095,6 +1096,7 @@ public class PlayerActivity extends Activity {
     };
 
     void holdStart(boolean forward) {
+        resetControlAndGestureStateAfterAction(null);
         holding = forward ? 1 : -1;
         hideControls();   // just the picture and the 2x label while held
         notice.setText(forward ? "2x  \u25B6\u25B6" : "\u25C0\u25C0  2x");
@@ -1113,7 +1115,7 @@ public class PlayerActivity extends Activity {
         if (holding == 1 && player != null) player.setPlaybackSpeed(heldSpeed);
         App.main.removeCallbacks(backStep);
         holding = 0;
-        resetVideoGestureStateForZoom();
+        resetControlAndGestureStateAfterAction(null);
         notice.setVisibility(View.GONE);
     }
 
@@ -1543,6 +1545,9 @@ public class PlayerActivity extends Activity {
             if (c.getVisibility() == View.VISIBLE)
                 chipRow.addView(c, new LinearLayout.LayoutParams(dp(48), dp(48)));
         }
+        // A real trailing spacer prevents the last icon from sitting against or
+        // underneath the display edge when the row is scrolled fully right.
+        chipRow.addView(new View(this), new LinearLayout.LayoutParams(dp(12), 1));
         chipScroll.post(() -> chipScroll.fullScroll(View.FOCUS_RIGHT));
         if (had != null && chips.contains(had)) had.requestFocus();
     }
@@ -2365,12 +2370,19 @@ public class PlayerActivity extends Activity {
         return Math.min(0.3f, Math.min(a, z) == 0 ? 0 : Math.min(a, z) / (float) n + 0.004f);   // a hair more, so no sliver of the bar is left
     }
 
-    // A zoom button is a completed click, never a continuation of a video gesture.
-    // Clear only gesture-mode flags; do not touch miniSeek's independent drag state.
-    void resetVideoGestureStateForZoom() {
+    // Complete a control action without leaving the player in a stale swipe/hold
+    // state. Keep D-pad focus intact for Android TV; release only pressed/touch state.
+    void resetControlAndGestureStateAfterAction(View clickedView) {
         swipeKind = 0;
         centerScrubbing = false;
         pinching = false;
+        if (clickedView != null) clickedView.setPressed(false);
+        if (root != null) root.requestDisallowInterceptTouchEvent(false);
+    }
+
+    // Kept as a descriptive alias for the zoom entry points.
+    void resetVideoGestureStateForZoom() {
+        resetControlAndGestureStateAfterAction(null);
     }
 
     void zoomToDeviceFullscreen() {
@@ -2689,7 +2701,7 @@ public class PlayerActivity extends Activity {
         for (int i = 0; i < labels.length; i++) labels[i] = speedLabel(SPEEDS[i]) + (SPEEDS[i] == player.getPlaybackParameters().speed ? "  \u2713" : "");
         sheet(App.t(R.string.player_speed), labels, (d, i) -> {
             if (player == null) return;
-            resetVideoGestureStateForZoom();
+            resetControlAndGestureStateAfterAction(null);
             player.setPlaybackSpeed(SPEEDS[i]);
             refreshQuickSpeedButtons();
             refreshChips();
