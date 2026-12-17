@@ -76,7 +76,7 @@ public class Home extends Activity {
     }
     final List<JellyfinHomeMovie> jellyfinRandomMovies = new ArrayList<>();
     final List<JellyfinRandomTarget> jellyfinRandomTargets = new ArrayList<>();
-    String jellyfinRandomCacheKey = "", jellyfinRandomRequestKey = "";
+    String jellyfinRandomCacheKey = "";
     long jellyfinRandomLoadedAt;
     boolean jellyfinRandomLoading;
 
@@ -674,7 +674,6 @@ public class Home extends Activity {
 
     void startJellyfinRandomMoviesRequest(JellyfinRandomTarget target) {
         jellyfinRandomLoading = true;
-        jellyfinRandomRequestKey = target.cacheKey;
         final String server = target.server, token = target.token, userId = target.userId;
         final String requestKey = target.cacheKey;
         final android.content.Context appContext = getApplicationContext();
@@ -707,9 +706,14 @@ public class Home extends Activity {
 
                 List<JellyfinRandomTarget> targets = new ArrayList<>(jellyfinRandomTargets);
                 jellyfinRandomTargets.clear();
+                JellyfinRandomTarget nextRequest = null;
                 for (JellyfinRandomTarget pending : targets) {
-                    if (!requestKey.equals(pending.cacheKey) || pending.generation != built || tab != 0
-                            || pending.row.getParent() == null) continue;
+                    if (pending.generation != built || tab != 0 || pending.row.getParent() == null) continue;
+                    if (!requestKey.equals(pending.cacheKey)) {
+                        jellyfinRandomTargets.add(pending);
+                        if (nextRequest == null) nextRequest = pending;
+                        continue;
+                    }
                     pending.row.removeAllViews();
                     if (!loaded || result.isEmpty()) {
                         col.removeView(pending.heading);
@@ -719,6 +723,9 @@ public class Home extends Activity {
                         addJellyfinRandomMovieViews(pending.row, result, server, token);
                     }
                 }
+                // If the account/server changed while the previous request was in flight,
+                // immediately start the newest visible Home shelf instead of leaving its skeleton.
+                if (nextRequest != null) startJellyfinRandomMoviesRequest(nextRequest);
             });
         });
     }
@@ -777,19 +784,26 @@ public class Home extends Activity {
             placeholder.setVisibility(View.GONE);
             return;
         }
-        final android.content.Context appContext = getApplicationContext();
-        imagePool.execute(() -> {
-            Bitmap bitmap = null;
-            try { bitmap = JellyfinActivity.loadPrimaryImage(appContext, server, token, itemId, maxWidth); }
-            catch (Exception ignored) { }
-            if (bitmap != null) images.put(key, bitmap);
-            final Bitmap result = bitmap;
-            App.main.post(() -> {
-                if (result == null || !key.equals(into.getTag()) || !into.isAttachedToWindow()) return;
-                into.setImageBitmap(result);
-                placeholder.setVisibility(View.GONE);
+        Runnable load = () -> {
+            final android.content.Context appContext = getApplicationContext();
+            imagePool.execute(() -> {
+                Bitmap bitmap = null;
+                try { bitmap = JellyfinActivity.loadPrimaryImage(appContext, server, token, itemId, maxWidth); }
+                catch (Exception ignored) { }
+                if (bitmap != null) images.put(key, bitmap);
+                final Bitmap result = bitmap;
+                App.main.post(() -> {
+                    if (result == null || !key.equals(into.getTag()) || !into.isAttachedToWindow()) return;
+                    into.setImageBitmap(result);
+                    placeholder.setVisibility(View.GONE);
+                });
             });
-        });
+        };
+        // Reuse Home's visibility-aware image queue so posters far off-screen are not fetched at once.
+        if (lazyImages()) {
+            lazy.add(new Object[]{into, load});
+            if (lazy.size() == 1) into.post(this::checkLazy);
+        } else load.run();
     }
 
     TextView categoryChip(String label, boolean active) {
