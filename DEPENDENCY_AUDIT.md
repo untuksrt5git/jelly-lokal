@@ -67,6 +67,8 @@ The Playing / Progress / Stopped session-report lifecycle has been moved from Pl
 
 ## Manifest-rooted compilation
 
-The Android build now invokes javac from the five components registered in AndroidManifest.xml: App, JellyfinActivity, PlayerActivity, DownloadsActivity and DownloadService. The source path is src:build, so javac follows compile-time dependencies automatically. Unreferenced legacy source files are no longer compiled or passed to D8 by default. This is safer than maintaining a hand-written list of dozens of helper files and means a newly introduced direct dependency is picked up automatically.
+The Android build now invokes javac from the five components registered in AndroidManifest.xml: App, JellyfinActivity, PlayerActivity, DownloadsActivity and DownloadService. The source path is src:build, so javac follows compile-time dependencies automatically. This avoids a manually maintained list of helper files and makes new compile-time dependencies visible to the compiler.
 
-Runtime-only or reflection-only dependencies still require an explicit audit. The current manifest and active-root sources were checked for reflective class loading before switching the compiler roots. The build prints the number of compiled classes as a visibility aid.
+**Measured result (Build #196):** javac compiled 204 class files. The build's source-closure report showed that every top-level Java class under src/me/champdev/weblock was still pulled into the compile graph. Therefore this change has not yet reduced the number of source classes passed to D8. The remaining compile closure is widened by direct legacy references inside PlayerActivity and by transitive links through Catalog, Home, WebActivity and related classes. It is a safer build entry strategy, not yet a source shrink.
+
+Runtime-only or reflection-only dependencies still require explicit audit. Before deleting more source files, detach the legacy branches from PlayerActivity and inspect any class-name strings/callbacks that could load optional code dynamically. Keep the current source closure intact until that method-level split has its own passing build and playback regression test.
