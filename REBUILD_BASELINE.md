@@ -8,3 +8,6 @@ subtitles/audio tracks, resume/progress, and playback-session reporting.
 
 The player, controls, gestures, rendering path, Android source tree, resources, dependencies,
 and plain-SDK build pipeline come from the StreamHub baseline.
+
+
+Current app entry opens Jellyfin library directly. The StreamHub PlayerActivity is used for Jellyfin playback, with four quick speed buttons (1x, 1.5x, 2x, 3x).
