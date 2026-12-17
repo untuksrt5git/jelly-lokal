@@ -2596,6 +2596,89 @@ public class PlayerActivity extends Activity {
         }
     };
 
+    // ---- Volume boost ----
+
+    static final int BOOST_MAX = 20;
+
+    static int boostDb() {
+        return Math.max(0, Math.min(BOOST_MAX, App.prefs.getInt("boost", 0)));
+    }
+
+    static int dialogLevel() {
+        int level = App.prefs.contains("dialogLevel") ? App.prefs.getInt("dialogLevel", 0)
+            : App.prefs.getBoolean("dialogBoost", false) ? 10 : 0;
+        return Math.max(0, Math.min(BOOST_MAX, level));
+    }
+
+    static String boostLabel(int db) {
+        return db == 0 ? App.t(R.string.player_off) : App.t(R.string.player_db, db);
+    }
+
+    void applyBoost(boolean told) {
+        boolean had = booster != null || voices != null;
+        if (booster != null) { booster.release(); booster = null; }
+        if (voices != null) { voices.release(); voices = null; }
+        if (player == null) return;
+        int gain = boost * 100 + voice * 40;
+        if (gain == 0) {
+            if (had) player.setAudioSessionId(((AudioManager) getSystemService(AUDIO_SERVICE)).generateAudioSessionId());
+            return;
+        }
+        if (player.getAudioSessionId() == 0) return;
+        try {
+            booster = new android.media.audiofx.LoudnessEnhancer(player.getAudioSessionId());
+            booster.setTargetGain(gain);
+            booster.setEnabled(true);
+            if (voice > 0) {
+                voices = new android.media.audiofx.Equalizer(0, player.getAudioSessionId());
+                short[] range = voices.getBandLevelRange();
+                for (short b = 0; b < voices.getNumberOfBands(); b++) {
+                    int hz = voices.getCenterFreq(b) / 1000;
+                    int level = (hz < 150 ? -900 : hz < 400 ? -500 : hz < 800 ? -150 : hz <= 5000 ? 0 : -200) * voice / 10;
+                    voices.setBandLevel(b, (short) Math.max(range[0], Math.min(range[1], level)));
+                }
+                voices.setEnabled(true);
+            }
+        } catch (RuntimeException error) {
+            Log.w(TAG, "audio boost", error);
+            if (told) say(App.t(R.string.player_boost_unsupported));
+        }
+    }
+
+    static void audioPanel(android.app.Activity a, java.util.function.IntSupplier boost,
+                           java.util.function.IntConsumer setBoost, java.util.function.IntSupplier level,
+                           java.util.function.IntConsumer setLevel, Runnable closed) {
+        LinearLayout body = new LinearLayout(a);
+        body.setOrientation(LinearLayout.VERTICAL);
+        List<Runnable> refresh = new ArrayList<>();
+        Runnable after = () -> { for (Runnable r : refresh) r.run(); };
+        Subs.row(a, body, refresh, App.t(R.string.home_volume_boost), () -> boostLabel(boost.getAsInt()),
+            by -> setBoost.accept(Math.max(0, Math.min(BOOST_MAX, boost.getAsInt() + by))), after);
+        Subs.row(a, body, refresh, App.t(R.string.home_dialog_boost),
+            () -> level.getAsInt() == 0 ? App.t(R.string.player_off) : String.valueOf(level.getAsInt()),
+            by -> setLevel.accept(Math.max(0, Math.min(BOOST_MAX, level.getAsInt() + by))), after);
+        Subs.show(a, App.t(R.string.audio_title), body, App.t(R.string.audio_help),
+            () -> { setBoost.accept(0); setLevel.accept(0); after.run(); }, closed);
+    }
+
+    /** Stable key for subtitle timing without depending on website title/history state. */
+    private String subtitleTimingKey() {
+        String item = getIntent().getStringExtra("jellyfinItemId");
+        if (item != null && !item.trim().isEmpty()) return "subtitleTiming:jellyfin:" + item;
+        String local = getIntent().getStringExtra("url");
+        if (local == null || local.trim().isEmpty()) local = String.valueOf(base);
+        return "subtitleTiming:local:" + Integer.toHexString(local.hashCode());
+    }
+
+    private void restoreSubtitleTiming() {
+        String key = subtitleTimingKey();
+        if (App.prefs.contains(key)) Subs.delayMs = App.prefs.getLong(key, Subs.delayMs);
+    }
+
+    private void saveSubtitleTiming(long delay) {
+        App.prefs.edit().putLong(subtitleTimingKey(), delay).apply();
+    }
+
     // ---- Picture in picture (phone): Home while a video plays keeps it playing in a small window ----
 
     static final String PIP_TOGGLE = "me.champdev.weblock.PIP_TOGGLE";
@@ -2764,6 +2847,7 @@ public class PlayerActivity extends Activity {
     private void prepareSubtitleSync(java.io.File file) {
         syncCues = null;
         syncTries = 0;
+        restoreSubtitleTiming();
         syncSet = Subs.delayMs;
         App.main.removeCallbacks(syncCheck);
         App.io.execute(() -> {
