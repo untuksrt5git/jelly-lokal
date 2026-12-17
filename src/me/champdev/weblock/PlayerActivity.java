@@ -606,33 +606,60 @@ public class PlayerActivity extends Activity {
 
     void buildUi() {
         FrameLayout root = new FrameLayout(this) {
-            @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
+            boolean trackingTouch, childCancelled;
+
+            @Override public boolean dispatchTouchEvent(MotionEvent ev) {
                 int action = ev.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
+                    trackingTouch = true;
+                    childCancelled = false;
                     gestureDownPrepared = true;
                     gestureIntercepting = false;
-                    swipe(this, ev); // record the start anywhere, including over controls
-                    return false;   // taps still reach the original button/slider
+                    swipe(this, ev); // capture the origin before any child can claim/disallow the stream
+                    return super.dispatchTouchEvent(ev);
                 }
-                if (gestureIntercepting) return true;
-                if (action == MotionEvent.ACTION_MOVE && gestureDownPrepared) {
+
+                if (trackingTouch && !gestureIntercepting) {
                     float dx = ev.getX() - downX;
                     float dy = ev.getY() - downY;
                     float slop = dp(14);
-                    boolean horizontalSeek = !App.tv && player != null
-                        && !player.isCurrentMediaItemLive()
+                    boolean horizontalSeek = action == MotionEvent.ACTION_MOVE
+                        && !App.tv && player != null && !player.isCurrentMediaItemLive()
                         && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy);
-                    boolean verticalControl = swipeOn()
-                        && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)
+                    boolean verticalControl = action == MotionEvent.ACTION_MOVE
+                        && swipeOn() && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)
                         && ev.getX() >= dp(28) && ev.getX() <= getWidth() - dp(28);
-                    if (horizontalSeek || verticalControl) {
+                    boolean pinch = action == MotionEvent.ACTION_POINTER_DOWN && !App.tv;
+                    if (horizontalSeek || verticalControl || pinch) {
                         gestureIntercepting = true;
-                        return true; // cancel the child click/drag and give the whole swipe to the player
+                        if (!childCancelled) {
+                            MotionEvent cancel = MotionEvent.obtain(ev);
+                            cancel.setAction(MotionEvent.ACTION_CANCEL);
+                            super.dispatchTouchEvent(cancel);
+                            cancel.recycle();
+                            childCancelled = true;
+                        }
                     }
                 }
-                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+
+                if (gestureIntercepting) {
+                    swipe(this, ev);
+                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        trackingTouch = false;
+                        childCancelled = false;
+                        gestureIntercepting = false;
+                        gestureDownPrepared = false;
+                    }
+                    return true;
+                }
+
+                boolean handled = super.dispatchTouchEvent(ev);
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    trackingTouch = false;
+                    childCancelled = false;
                     gestureDownPrepared = false;
-                return false;
+                }
+                return handled;
             }
         };
         playerRoot = root;
@@ -1074,17 +1101,6 @@ public class PlayerActivity extends Activity {
             if (gestureIntercepting && ev.getActionMasked() == MotionEvent.ACTION_CANCEL)
                 return true; // parent is taking over; do not cancel the gesture detector's recorded DOWN
             swipe(playerRoot, ev);
-            return true;
-        });
-        root.setOnTouchListener((v, ev) -> {
-            // The parent takes over only after the movement threshold; the DOWN
-            // was already recorded in onInterceptTouchEvent.
-            if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) swipe(v, ev);
-            if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                if (gestureIntercepting) swipe(v, ev);
-                gestureIntercepting = false;
-                gestureDownPrepared = false;
-            }
             return true;
         });
         setContentView(root);
