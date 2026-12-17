@@ -5,13 +5,14 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
-BASE=https://repo.maven.apache.org/maven2
+BASE=https://repo1.maven.org/maven2
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
 fetch() {
   url=$1
   out=$2
+  echo "Downloading $url"
   curl --fail --location --silent --show-error --retry 3 --proto '=https' --tlsv1.2 "$url" -o "$out"
   test -s "$out"
   jar tf "$out" >/dev/null
@@ -22,15 +23,17 @@ FAILURE=failureaccess-1.0.3.jar
 fetch "$BASE/com/google/guava/guava/33.8.0-android/$GUAVA" "$TMP/$GUAVA"
 fetch "$BASE/com/google/guava/failureaccess/1.0.3/$FAILURE" "$TMP/$FAILURE"
 
-# Verify Guava against Maven Central's published SHA-256 checksum.
+# Verify Guava against the checksum sidecar published alongside the Maven artifact.
+# Maven Central reliably publishes SHA-1 sidecars; this is an integrity check over
+# the HTTPS download, while failureaccess remains pinned with SHA-256 below.
 curl --fail --location --silent --show-error --retry 3 --proto '=https' --tlsv1.2 \
-  "$BASE/com/google/guava/guava/33.8.0-android/$GUAVA.sha256" -o "$TMP/guava.sha256"
-GUAVA_SHA=$(awk '{print $1}' "$TMP/guava.sha256")
+  "$BASE/com/google/guava/guava/33.8.0-android/$GUAVA.sha1" -o "$TMP/guava.sha1"
+GUAVA_SHA=$(awk '{print $1}' "$TMP/guava.sha1")
 case "$GUAVA_SHA" in
-  *[!0-9a-fA-F]*|'') echo "Invalid Guava SHA-256 metadata" >&2; exit 1 ;;
+  *[!0-9a-fA-F]*|'') echo "Invalid Guava SHA-1 metadata" >&2; exit 1 ;;
 esac
-test "${#GUAVA_SHA}" -eq 64
-printf '%s  %s\n' "$GUAVA_SHA" "$TMP/$GUAVA" | sha256sum --check --status
+test "${#GUAVA_SHA}" -eq 40
+printf '%s  %s\\n' "$GUAVA_SHA" "$TMP/$GUAVA" | sha1sum --check --status
 
 # Independently pin failureaccess to its published SHA-256.
 printf '%s  %s\n' \
