@@ -27,6 +27,11 @@ public final class PinnedDownloadDnsTest {
         List<InetAddress> again = pinned.lookup("CDN.EXAMPLE.");
         check(again.equals(first), "later DNS changes cannot replace the pinned list");
 
+        PinnedDownloadDns ipv6 = new PinnedDownloadDns("[2001:4860:4860::8888]",
+                new InetAddress[]{InetAddress.getByName("2001:4860:4860::8888")});
+        check(ipv6.lookup("2001:4860:4860::8888").size() == 1,
+                "bracketed and unbracketed IPv6 host forms are equivalent");
+
         try {
             pinned.lookup("rebound.internal");
             check(false, "different hostname cannot reuse pinned IPs");
