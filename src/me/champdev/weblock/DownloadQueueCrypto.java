@@ -33,7 +33,7 @@ final class DownloadQueueCrypto {
 
     static String decrypt(SecretKey key, String itemId, String field, String envelope)
             throws GeneralSecurityException {
-        if (key == null || envelope == null || envelope.length() > MAX_HEADERS_CHARS * 2)
+        if (key == null || envelope == null || envelope.length() > MAX_HEADERS_CHARS * 6)
             throw new GeneralSecurityException("Invalid encrypted download value");
         byte[] aad = aad(itemId, field);
         String[] parts = envelope.split("\\.", -1);
