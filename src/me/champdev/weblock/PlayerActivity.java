@@ -1203,6 +1203,12 @@ public class PlayerActivity extends Activity {
     // What each button shows right now: the actual quality, audio, subtitles, speed, zoom, server and episode
     void refreshChips() {
         if (player == null) return;
+        // Capture the remote's current chip before any show(..., GONE, ...) call
+        // can clear focus from it. fitChips() may then rebuild the row safely.
+        View focusedChip = null;
+        for (LinearLayout c : chips) {
+            if (c.hasFocus() || c.isFocused()) { focusedChip = c; break; }
+        }
         Tracks t = player.getCurrentTracks();
         WebActivity page = WebActivity.active;
         String cur = "";
@@ -1266,6 +1272,23 @@ public class PlayerActivity extends Activity {
         epLine.setVisibility(info.isEmpty() ? View.GONE : View.VISIBLE);
         ((ImageView) chipRotate.getChildAt(0)).setImageResource(landscape() ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
         show(chipRotate, !App.tv, App.t(landscape() ? R.string.player_portrait : R.string.player_full_screen));
+
+        // If the focused chip was hidden, move focus before fitChips() detaches
+        // and reorders views. Prefer the nearest visible chip to its right,
+        // then left; if none remain, return the remote to the main Play control.
+        if (focusedChip instanceof LinearLayout && focusedChip.getVisibility() != View.VISIBLE) {
+            int at = chips.indexOf(focusedChip);
+            LinearLayout target = null;
+            for (int distance = 1; distance < chips.size() && target == null; distance++) {
+                int right = at + distance;
+                int left = at - distance;
+                if (right < chips.size() && chips.get(right).getVisibility() == View.VISIBLE) target = chips.get(right);
+                if (target == null && left >= 0 && chips.get(left).getVisibility() == View.VISIBLE) target = chips.get(left);
+            }
+            if (target != null) target.requestFocus();
+            else if (playPause != null && playPause.getVisibility() == View.VISIBLE) playPause.requestFocus();
+            else if (seek != null && seek.getVisibility() == View.VISIBLE) seek.requestFocus();
+        }
         fitChips();
     }
 
