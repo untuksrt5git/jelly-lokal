@@ -2432,7 +2432,7 @@ public class PlayerActivity extends Activity {
     void showControls() {
         if (inPip) return;
         controls.setVisibility(View.VISIBLE);
-        hideAt = System.currentTimeMillis() + (inRow() ? 8000 : 3500);
+        hideAt = System.currentTimeMillis() + (inRow() ? 12000 : fullscreenMode ? 10000 : 3500);
         refreshChips();
         update();
     }
