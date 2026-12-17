@@ -584,6 +584,8 @@ public final class JellyfinPlayerActivity extends Activity {
         if (speedControls != null) setControlVisibility(speedControls, show, animate);
         if (transportControls != null) setControlVisibility(transportControls, show, animate);
         if (timelineControls != null) setControlVisibility(timelineControls, show, animate);
+        if (fullscreenExitButton != null)
+            fullscreenExitButton.setVisibility(fullscreenLandscape ? android.view.View.VISIBLE : android.view.View.GONE);
         if (showControlsButton != null) {
             showControlsButton.setVisibility(show ? android.view.View.GONE : android.view.View.VISIBLE);
             showControlsButton.setAlpha(1f);
