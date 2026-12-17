@@ -95,6 +95,8 @@ public class PlayerActivity extends Activity {
     float videoRatio;
     long hideAt;
     LinearLayout chipRow;
+    LinearLayout speedQuickRail;
+    final float[] QUICK_SPEEDS = {1f, 1.5f, 2f, 3f};
     final List<LinearLayout> chips = new ArrayList<>();
     LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipAudio, chipSubs, chipDownload, chipMore;
     Catalog.Title seriesInfo;   // the series playing, with its episodes (for Episodes and Next)
@@ -788,6 +790,41 @@ public class PlayerActivity extends Activity {
             ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE));
         bar.addView(chipRow, new LinearLayout.LayoutParams(-1, -2));
         overlay.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+
+        // Four direct Jellyfin playback-speed buttons, kept separate from the
+        // StreamHub control row so the original player layout and gestures stay intact.
+        speedQuickRail = new LinearLayout(this);
+        speedQuickRail.setOrientation(LinearLayout.VERTICAL);
+        speedQuickRail.setGravity(Gravity.CENTER);
+        speedQuickRail.setPadding(dp(4), dp(5), dp(4), dp(5));
+        speedQuickRail.setBackground(roundRect(0x9908101D, dp(16)));
+        for (float quickSpeed : QUICK_SPEEDS) {
+            TextView speedButton = new TextView(this);
+            speedButton.setText(speedLabel(quickSpeed));
+            speedButton.setTextColor(Color.WHITE);
+            speedButton.setTextSize(12);
+            speedButton.setTypeface(null, android.graphics.Typeface.BOLD);
+            speedButton.setGravity(Gravity.CENTER);
+            speedButton.setFocusable(App.tv);
+            speedButton.setClickable(true);
+            speedButton.setTag(Float.valueOf(quickSpeed));
+            LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(dp(48), dp(36));
+            speedLp.bottomMargin = dp(4);
+            speedQuickRail.addView(speedButton, speedLp);
+            speedButton.setOnClickListener(v -> {
+                if (player == null) return;
+                float value = (Float) v.getTag();
+                player.setPlaybackSpeed(value);
+                refreshQuickSpeedButtons();
+                refreshChips();
+                showControls();
+            });
+        }
+        FrameLayout.LayoutParams speedRailLp = new FrameLayout.LayoutParams(
+            dp(56), -2, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        speedRailLp.rightMargin = dp(10);
+        overlay.addView(speedQuickRail, speedRailLp);
+        refreshQuickSpeedButtons();
         controls = overlay;
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
 
@@ -1309,6 +1346,19 @@ public class PlayerActivity extends Activity {
         fpsFrames = 0;
     };
 
+    void refreshQuickSpeedButtons() {
+        if (speedQuickRail == null || player == null) return;
+        float active = player.getPlaybackParameters().speed;
+        for (int i = 0; i < speedQuickRail.getChildCount(); i++) {
+            TextView button = (TextView) speedQuickRail.getChildAt(i);
+            float value = (Float) button.getTag();
+            boolean selected = Math.abs(active - value) < 0.01f;
+            button.setTextColor(selected ? Color.BLACK : Color.WHITE);
+            button.setBackground(roundRect(selected ? Home.ACCENT : 0x6637465C, dp(10)));
+            button.setContentDescription("Playback speed " + speedLabel(value));
+        }
+    }
+
     // What each button shows right now: the actual quality, audio, subtitles, speed, zoom, server and episode
     void refreshChips() {
         if (player == null) return;
@@ -1343,6 +1393,7 @@ public class PlayerActivity extends Activity {
         String off = App.t(R.string.player_off);
         show(chipSubs, text > 0 || canSearchSubs(), App.t(R.string.player_subs_now, subsOn ? textNow : off));
         float sp = player.getPlaybackParameters().speed;
+        refreshQuickSpeedButtons();
         show(chipDownload, canDownload(), App.t(R.string.player_download));
         show(chipMore, true, App.t(R.string.player_more));
         int[] next = episodeStep(1), prev = episodeStep(-1);
