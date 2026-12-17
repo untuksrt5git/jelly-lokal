@@ -3,7 +3,7 @@ run-name: "Jelly Lokal — Android APK Validation"
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'chore/**', 'cleanup/**']
   pull_request:
   workflow_dispatch:
 
@@ -24,7 +24,7 @@ jobs:
           distribution: temurin
           java-version: "17"
           # This project does not publish Maven packages; never persist GITHUB_TOKEN in ~/.m2/settings.xml.
-          server-id: streamhub-no-publish
+          server-id: jellylokal-no-publish
           server-username: unused
           server-password: unused
 
@@ -72,7 +72,7 @@ jobs:
       # Pull-request builds are untrusted validation only. Never expose release
       # signing secrets to PR code or PR-controlled workflow changes.
       - name: Signing key (trusted events only)
-        if: github.event_name == 'push' && contains(fromJSON('["refs/heads/main","refs/heads/feature/streamhub-foundation","refs/heads/feature/github-website-sync","refs/heads/rebuild/streamhub-player"]'), github.ref)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
