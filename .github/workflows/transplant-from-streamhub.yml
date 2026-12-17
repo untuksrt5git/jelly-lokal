@@ -29,8 +29,6 @@ jobs:
           sed -i 's/package="id.untuksrt5git.streamhub"/package="id.untuksrt5git.jellylokal"/' AndroidManifest.xml
           sed -i 's/android:label="StreamHub"/android:label="Jelly Lokal"/' AndroidManifest.xml
           sed -i 's/StreamHub-TV/ JellyLokal-TV/g; s/StreamHub-Android/JellyLokal-Android/g; s/StreamHub\\*/JellyLokal\\*/g' build.sh
-          # Enable the copied upstream build workflow on this standalone repository branch.
-          sed -i 's/branches: \[main, feature\/streamhub-foundation, feature\/github-website-sync, refactor\/jellyfin-extraction\]/branches: [rebuild\/streamhub-player]/' .github/workflows/build.yml
           # Keep the transplant workflow available for audit/reproducibility.
           mkdir -p .github/workflows
           cat > REBUILD_BASELINE.md <<'EOF'
