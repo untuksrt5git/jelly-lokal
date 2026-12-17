@@ -610,10 +610,8 @@ public class PlayerActivity extends Activity {
         texture = new android.view.TextureView(this);
         texture.setVisibility(View.GONE);
         root.addView(texture, new FrameLayout.LayoutParams(-1, -1));
-        // SurfaceView/TextureView own the video touch stream. A listener on the
-        // parent FrameLayout never reliably receives gestures over the video.
-        surface.setOnTouchListener(this::swipe);
-        texture.setOnTouchListener(this::swipe);
+        // Keep video surfaces passive. The full-screen root owns gestures, matching
+        // StreamHub: video surfaces and the TextureView swap must not steal the stream.
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             fit();
             if (r - l != or - ol) {
@@ -1009,6 +1007,10 @@ public class PlayerActivity extends Activity {
             return in;
         });
         root.setOnClickListener(v -> { if (hudTapRestored) { hudTapRestored = false; return; } if (panel != null) closePanel(); else if (controls.getVisibility() == View.VISIBLE) hideControls(); else showControls(); });
+        // Match StreamHub's event routing: receive the complete DOWN/MOVE/UP
+        // sequence at the player root, not on a SurfaceView/TextureView that may
+        // be replaced, resized, or covered by the control overlay.
+        root.setOnTouchListener(this::swipe);
         setContentView(root);
         // The player root is the single owner of immersive flags. Do not let the
         // decor view independently overwrite them when focus returns after rotation.
