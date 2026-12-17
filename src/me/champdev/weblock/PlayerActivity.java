@@ -1013,6 +1013,12 @@ public class PlayerActivity extends Activity {
                     long delta = Math.round((dx / (float) Math.max(1, v.getWidth())) * span);
                     seekTargetMs = Math.max(0L, Math.min(duration, seekStartMs + delta));
                     update();
+                    // Show seek feedback even when the control bars are hidden.
+                    notice.setText((seekTargetMs < seekStartMs ? "−" : "+")
+                            + clock(Math.abs(seekTargetMs - seekStartMs))
+                            + "   " + clock(seekTargetMs) + " / " + clock(duration));
+                    notice.setVisibility(View.VISIBLE);
+                    App.main.removeCallbacks(hideNotice);
                     return true;
                 }
                 if (swipeKind != 1 && swipeKind != 2) return false;
@@ -1049,6 +1055,7 @@ public class PlayerActivity extends Activity {
                         update();
                         App.main.postDelayed(() -> { if (player != null) savePosition(); }, 400);
                     } else update();
+                    notice.setVisibility(View.GONE);
                     return true;
                 }
                 boolean was = finishedKind == 1 || finishedKind == 2;
@@ -2245,7 +2252,7 @@ public class PlayerActivity extends Activity {
             time.setText(on);
         } else time.setText(clock(scrubbing ? seekTargetMs : pos));
         timeTotal.setText(live ? "" : clock(dur));
-        if (playing && controls.getVisibility() == View.VISIBLE && !dragging && hasWindowFocus() && System.currentTimeMillis() > hideAt) hideControls();
+        if (playing && controls.getVisibility() == View.VISIBLE && !dragging && !scrubbing && hasWindowFocus() && System.currentTimeMillis() > hideAt) hideControls();
     }
 
     static String clock(long ms) {
