@@ -96,6 +96,7 @@ public class PlayerActivity extends Activity {
     float videoRatio;
     long hideAt;
     LinearLayout chipRow;
+    HorizontalScrollView chipScroll;
     LinearLayout speedQuickRail;
     TextView speedToggle;
     boolean speedRailExpanded;
@@ -792,11 +793,18 @@ public class PlayerActivity extends Activity {
         bar.addView(row);
         // One row of icon buttons: Previous / Next episode, Quality, Audio, Sub / Dub, Episodes, Servers, Subtitles, More (speed,
         // boosts, zoom, from the start), Cast, Full screen. What each is set to shows under the title. Down puts the remote on them.
+        chipScroll = new HorizontalScrollView(this);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        chipScroll.setFillViewport(true);
+        chipScroll.setClipChildren(false);
+        chipScroll.setClipToPadding(false);
+        chipScroll.setPadding(0, 0, dp(8), 0);
         chipRow = new LinearLayout(this);
-        chipRow.setGravity(Gravity.CENTER);
+        chipRow.setGravity(Gravity.CENTER_VERTICAL);
         chipRow.setPadding(0, dp(4), 0, dp(4));   // room for the focus ring, top and bottom
         chipRow.setClipChildren(false);
         chipRow.setClipToPadding(false);
+        chipScroll.addView(chipRow, new HorizontalScrollView.LayoutParams(-2, -2));
         bar.setClipChildren(false);
         chipPrev = chip(R.drawable.ic_p_prev, () -> { int[] n = episodeStep(-1); if (n != null) playEpisode(n[0], n[1]); else playChannel(channelStep(-1)); });
         chipNext = chip(R.drawable.ic_p_next, () -> { int[] n = episodeStep(1); if (n != null) playEpisode(n[0], n[1]); else playChannel(channelStep(1)); });
@@ -813,7 +821,9 @@ public class PlayerActivity extends Activity {
         chipMore = chip(R.drawable.ic_p_tune, this::more);
         chipCast = chip(R.drawable.ic_p_cast, () -> { if (casting != null) openRemote(); else pickTv(); });
         chipRotate = chip(R.drawable.ic_p_fullscreen, this::toggleFullscreen);
-        bar.addView(chipRow, new LinearLayout.LayoutParams(-1, -2));
+        // Keep each icon finger-sized. On narrow phones the row scrolls instead of
+        // shrinking Settings/CC into tiny targets at the right edge.
+        bar.addView(chipScroll, new LinearLayout.LayoutParams(-1, -2));
         overlay.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         // Four direct Jellyfin playback-speed buttons, kept separate from the
@@ -854,6 +864,9 @@ public class PlayerActivity extends Activity {
             speedButton.setOnClickListener(v -> {
                 if (player == null) return;
                 float value = (Float) v.getTag();
+                // A speed selection is a completed control action, not a continuation
+                // of a swipe/seek gesture. Clear stale gesture flags before updating UI.
+                resetVideoGestureStateForZoom();
                 player.setPlaybackSpeed(value);
                 speedRailExpanded = false;
                 updateSpeedRailVisibility();
@@ -1097,9 +1110,10 @@ public class PlayerActivity extends Activity {
     }
 
     void holdEnd() {
-        if (holding == 1) player.setPlaybackSpeed(heldSpeed);
+        if (holding == 1 && player != null) player.setPlaybackSpeed(heldSpeed);
         App.main.removeCallbacks(backStep);
         holding = 0;
+        resetVideoGestureStateForZoom();
         notice.setVisibility(View.GONE);
     }
 
@@ -1518,19 +1532,18 @@ public class PlayerActivity extends Activity {
         chipLayoutKey = key.toString();
         View had = getCurrentFocus();
         chipRow.removeAllViews();
-        int n = 0;
-        for (LinearLayout c : chips) if (c.getVisibility() == View.VISIBLE) n++;
-        int max = getResources().getDisplayMetrics().widthPixels - 2 * dp(24);
-        int size = n == 0 ? dp(48) : Math.min(dp(48), max / n);
-        // Left: what moves between videos (Previous, Next, Episodes or Channels). Right: how this one plays (quality, audio, subtitles, More...)
-        List<LinearLayout> order = new ArrayList<>(java.util.Arrays.asList(chipPrev, chipNext, chipEpisodes));
-        for (LinearLayout c : chips) if (!order.contains(c)) order.add(c);
-        for (int i = 0; i < order.size(); i++) {
-            LinearLayout c = order.get(i);
+        // Keep the navigation group first, then playback options. CC and Settings
+        // are adjacent and remain full-size; the scroll viewport exposes the right
+        // end of the row by default, while the earlier actions remain swipe-scrollable.
+        List<LinearLayout> order = new ArrayList<>(java.util.Arrays.asList(
+            chipPrev, chipNext, chipEpisodes, chipQuality, chipAudio, chipDub,
+            chipServers, chipDownload, chipCast, chipRotate, chipSubs, chipMore));
+        for (LinearLayout c : order) {
             if (c.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) c.getParent()).removeView(c);
-            if (i == 3) chipRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));   // the gap between the two groups
-            if (c.getVisibility() == View.VISIBLE) chipRow.addView(c, new LinearLayout.LayoutParams(size, size));
+            if (c.getVisibility() == View.VISIBLE)
+                chipRow.addView(c, new LinearLayout.LayoutParams(dp(48), dp(48)));
         }
+        chipScroll.post(() -> chipScroll.fullScroll(View.FOCUS_RIGHT));
         if (had != null && chips.contains(had)) had.requestFocus();
     }
 
@@ -2674,7 +2687,14 @@ public class PlayerActivity extends Activity {
     void pickSpeed() {
         String[] labels = new String[SPEEDS.length];
         for (int i = 0; i < labels.length; i++) labels[i] = speedLabel(SPEEDS[i]) + (SPEEDS[i] == player.getPlaybackParameters().speed ? "  \u2713" : "");
-        sheet(App.t(R.string.player_speed), labels, (d, i) -> player.setPlaybackSpeed(SPEEDS[i]));
+        sheet(App.t(R.string.player_speed), labels, (d, i) -> {
+            if (player == null) return;
+            resetVideoGestureStateForZoom();
+            player.setPlaybackSpeed(SPEEDS[i]);
+            refreshQuickSpeedButtons();
+            refreshChips();
+            showControls();
+        });
     }
 
     // Quality: the best track of each height, plus Auto
