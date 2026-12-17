@@ -71,25 +71,21 @@ jobs:
       - name: Build
         run: ./build.sh
 
-      - name: Check APKs and versioned ZIP package
+      - name: Check APKs and SHA-256 manifest
         run: |
           set -eu
           for f in JellyLokal-*.apk; do
             "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$f" | grep -E "Signer #1 certificate (DN|SHA-256)"
             "$ANDROID_HOME"/build-tools/35.0.0/aapt dump badging "$f" | grep -q "application-label:'Jelly Lokal'"
           done
-          ZIP=$(find . -maxdepth 1 -type f -name 'Jelly-Lokal-v*.zip' -print -quit)
-          test -n "$ZIP"
-          unzip -t "$ZIP"
-          unzip -Z1 "$ZIP" | grep -q 'JellyLokal-TV-v'
-          unzip -Z1 "$ZIP" | grep -q 'JellyLokal-Android-v'
-          unzip -Z1 "$ZIP" | grep -q 'SHA256SUMS.txt'
+          SUM=$(find . -maxdepth 1 -type f -name 'Jelly-Lokal-v*-SHA256SUMS.txt' -print -quit)
+          test -n "$SUM"
+          sha256sum -c "$SUM"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Jelly-Lokal-${{ github.run_number }}
+          name: Jelly-Lokal-v1.0.0-${{ github.run_number }}
           path: |
-            Jelly-Lokal-*.zip
-            Jelly-Lokal-*-SHA256SUMS.txt
             JellyLokal-*.apk
+            Jelly-Lokal-*-SHA256SUMS.txt
           if-no-files-found: error
