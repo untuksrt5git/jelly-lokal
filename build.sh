@@ -12,7 +12,9 @@ VERSION_CODE=${VERSION_CODE:-22721}
 VERSION_NAME=${VERSION_NAME:-1.0.0-jellylokal.1}   # CI overrides both from the release tag
 VERSION="--version-code $VERSION_CODE --version-name $VERSION_NAME"
 cd "$(dirname "$0")"
-scripts/fetch-assets.sh   # ad blocklist (kept out of the repository)
+# Jelly Lokal only needs the Sinhala subtitle font from the shared asset set.
+mkdir -p build/jelly-assets
+cp assets/NotoSansSinhala-Regular.ttf build/jelly-assets/
 rm -rf build && mkdir -p build/classes
 
 # Release key, created once. Back up release.jks + release.pass: updates need the same key.
@@ -26,7 +28,7 @@ fi
 $BT/aapt2 compile --dir res -o build/res.zip
 # Link once to generate R.java for the compiler, then once per flavor for the real packages
 mkdir -p build/flavor-tv && echo tv > build/flavor-tv/flavor
-$BT/aapt2 link -o build/r.apk -I "$JAR" --manifest AndroidManifest.xml --custom-package me.champdev.weblock build/res.zip -A assets -A build/flavor-tv --java build \
+$BT/aapt2 link -o build/r.apk -I "$JAR" --manifest AndroidManifest.xml --custom-package me.champdev.weblock build/res.zip -A build/jelly-assets -A build/flavor-tv --java build \
   --min-sdk-version 26 --target-sdk-version 34 $VERSION
 javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-lambda-stubs.jar" -classpath "$LIBS" \
   -d build/classes $(find src build/me -name '*.java')
@@ -37,7 +39,7 @@ $BT/d8 --lib "$JAR" --min-api 26 --output build $(find build/classes -name '*.cl
 
 pack() { # $1 = tv | android, $2 = manifest, $3 = output name
   mkdir -p build/flavor-$1 && echo $1 > build/flavor-$1/flavor
-  $BT/aapt2 link -o build/$1.apk -I "$JAR" --manifest "$2" --custom-package me.champdev.weblock build/res.zip -A assets -A build/flavor-$1 \
+  $BT/aapt2 link -o build/$1.apk -I "$JAR" --manifest "$2" --custom-package me.champdev.weblock build/res.zip -A build/jelly-assets -A build/flavor-$1 \
     --min-sdk-version 26 --target-sdk-version 34 $VERSION
   (cd build && zip -q "$1.apk" classes*.dex
     # Native libraries are optional: Jelly Lokal no longer ships libtorrent JNI.
