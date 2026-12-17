@@ -121,3 +121,18 @@ The following playback paths are intentionally retained:
 This is a two-class reduction from Build #217, not proof that the whole inherited browser/catalog stack has been pruned. `Catalog`, `Home`, `WebActivity`, `Nuvio`, `Warp`, and other legacy top-level classes are still in the compiler closure through other classes. Do not delete those files until the remaining `Home`/legacy activity dependency cycle, runtime reflection, manifest and callback references have been separately audited.
 
 Physical-device playback regression tests have **not** been run as part of CI. Before merging, verify on the target device: Jellyfin Playing → Progress → Stopped, seek/gesture/speed, resume, native and uploaded subtitles including sync, More to Watch, back navigation to Jellyfin, and local downloaded-file playback. Build #219 is CI-validated only; the PR remains open and unmerged.
+
+
+## Repository cleanup — phase 9
+
+This phase removes repository-only material that no longer tests or supports the Jelly Lokal product flow, without mass-deleting Java classes that remain in the compiler dependency closure.
+
+Removed:
+- `src/me/champdev/weblock/Skips.java`: the class was excluded from the 179-class manifest-rooted build closure after the legacy skip-intro UI was detached.
+- `test/SkipsTest.java`: its only subject was the excluded `Skips` class.
+- `test/DlnaTest.java`: the DLNA/casting implementation had already been removed; this stale test referenced the deleted `Dlna` class.
+- Legacy website/catalog and provider test fixtures: `CatalogTest.java`, `HistoryTest.java`, `PlatformTest.java`, `SourcesTest.java`, `StalkerTest.java`, `fake_stalker.py`, and the catalog/series/TMDB JSON fixtures. These exercised inherited online-catalog, page-history, platform, source-list and Stalker portal features, not the Jellyfin client flow.
+
+Retained test coverage includes Jellyfin URL/header/image policies, the download header and download logic, Nuvio network destination validation still referenced by the inherited player source closure, player statistics, stream sniffing, subtitle retrieval and subtitle synchronization. The `test/stubs` tree remains because `SnifferTest` explicitly compiles against those Android stubs.
+
+No manifest roots, runtime resources, native-player libraries, Media3 dependencies, subtitle code or download code were removed in this phase. The build still has inherited source coupling; the cleanup does not claim that old website/IPTV classes have been removed from the APK. CI must pass on this commit before considering this phase complete.
