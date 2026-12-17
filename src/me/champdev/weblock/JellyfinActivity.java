@@ -45,6 +45,7 @@ public final class JellyfinActivity extends Activity {
     ScrollView libraryScroll;
     boolean pageLoading = false, spinnerReady = false, controlsExpanded = false;
     volatile int requestGeneration = 0;
+    volatile int detailGeneration = 0;
     volatile int posterGeneration = 0;
     final String deviceId = "JellyLokal-Jellyfin-Android";
 
@@ -498,7 +499,7 @@ public final class JellyfinActivity extends Activity {
 
     void loadLibrary() {
         if (token.isEmpty() || userId.isEmpty()) { connectionDialog(); return; }
-        requestGeneration++; posterGeneration++; startIndex = 0; totalItems = 0; pageLoading = false; list.removeAllViews(); posterRow = null; loadMoreButton = null;
+        requestGeneration++; detailGeneration++; posterGeneration++; startIndex = 0; totalItems = 0; pageLoading = false; list.removeAllViews(); posterRow = null; loadMoreButton = null;
         if (searchBox != null) searchBox.setHint("Search " + (libraryType.equals("Movie") ? "movies" : "series") + "…");
         status.setText("Loading Jellyfin " + libraryType + " library…");
         if (searchTerm.isEmpty()) loadHighlights();
@@ -587,13 +588,13 @@ public final class JellyfinActivity extends Activity {
     }
 
     void openItemDetail(String itemId, String title) {
-        final int generation = ++requestGeneration;
+        final int generation = ++detailGeneration;
         status.setText("Loading details…");
         App.io.execute(() -> {
             try {
                 JSONObject item = request("GET", "/Users/" + userId + "/Items/" + itemId, null, "Fields=Overview%2CGenres%2CProductionYear%2CRunTimeTicks%2CUserData");
                 runOnUiThread(() -> {
-                    if (generation != requestGeneration || isFinishing()) return;
+                    if (generation != detailGeneration || isFinishing()) return;
                     String overview = item.optString("Overview", "No description available.");
                     String type = item.optString("Type");
                     String year = item.optString("ProductionYear");
@@ -603,7 +604,7 @@ public final class JellyfinActivity extends Activity {
                         .setPositiveButton("Play", (d,w) -> { if ("Series".equals(type)) loadSeasons(itemId, title); else play(itemId, title); }).create();
                     dialog.show();
                 });
-            } catch (Exception e) { runOnUiThread(() -> status.setText("Detail error: " + e.getMessage())); }
+            } catch (Exception e) { runOnUiThread(() -> { if (generation == detailGeneration && !isFinishing()) status.setText("Detail error: " + e.getMessage()); }); }
         });
     }
 
