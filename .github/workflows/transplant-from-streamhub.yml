@@ -21,10 +21,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/streamhub
+          cp -a .github /tmp/jelly-lokal-workflows
           curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fL "https://github.com/untuksrt5git/StreamHub/archive/${STREAMHUB_REF}.tar.gz" -o /tmp/streamhub.tar.gz
           tar -xzf /tmp/streamhub.tar.gz --strip-components=1 -C /tmp/streamhub
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp -a /tmp/streamhub/. .
+          rm -rf .github
+          cp -a /tmp/jelly-lokal-workflows .github
           # Give the standalone application its own package identity and branding.
           sed -i 's/package="id.untuksrt5git.streamhub"/package="id.untuksrt5git.jellylokal"/' AndroidManifest.xml
           sed -i 's/android:label="StreamHub"/android:label="Jelly Lokal"/' AndroidManifest.xml
