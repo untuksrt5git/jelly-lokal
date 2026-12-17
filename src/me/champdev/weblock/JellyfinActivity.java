@@ -475,11 +475,10 @@ public final class JellyfinActivity extends Activity {
                     android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
                     int sample = 1;
                     int target = Math.max(120, maxWidth);
-                    while (bounds.outWidth / (sample * 2) >= target
-                            && bounds.outHeight / (sample * 2) >= target) sample *= 2;
+                    while (Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= target) sample *= 2;
                     android.graphics.BitmapFactory.Options decode = new android.graphics.BitmapFactory.Options();
                     decode.inSampleSize = sample;
-                    decode.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
+                    decode.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
                     return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, decode);
                 }
             } finally {
