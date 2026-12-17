@@ -31,6 +31,8 @@ import java.util.Map;
 
 /** Jellyfin server connection, library browsing and native playback. */
 public final class JellyfinActivity extends Activity {
+    // Poster I/O is isolated from API/login/playback requests; only two image decodes/downloads run at once.
+    private static final java.util.concurrent.ExecutorService posterIo = java.util.concurrent.Executors.newFixedThreadPool(2);
     String server, token, userId;
     LinearLayout list;
     TextView status;
@@ -577,7 +579,7 @@ public final class JellyfinActivity extends Activity {
             }
             TextView caption = text(name + (year.isEmpty() ? "" : "\\n" + year), 11); caption.setMaxLines(2); caption.setWidth(shelfPosterWidth); card.addView(caption);
             card.setOnClickListener(v -> openItemDetail(id, name)); strip.addView(card);
-            App.io.execute(() -> {
+            posterIo.execute(() -> {
                 try {
                     android.graphics.Bitmap bitmap = loadPrimaryImage(id, 240);
                     if (bitmap != null) runOnUiThread(() -> poster.setImageBitmap(bitmap));
@@ -616,7 +618,7 @@ public final class JellyfinActivity extends Activity {
         int posterWidth = Math.max(dp(72), availableWidth / posterColumns - dp(14)); LinearLayout.LayoutParams imageLp = new LinearLayout.LayoutParams(-1, posterWidth * 3 / 2); card.addView(poster, imageLp);
         TextView label = text(title + (year.isEmpty() ? "" : "\n" + year), App.tv ? 13 : 11); label.setGravity(Gravity.CENTER); label.setMaxLines(2); label.setPadding(dp(2), dp(5), dp(2), dp(2)); card.addView(label, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(0, -2, 1); cardLp.setMargins(dp(3), 0, dp(3), 0); posterRow.addView(card, cardLp);
-        App.io.execute(() -> {
+        posterIo.execute(() -> {
             if (generation != posterGeneration) return;
             try {
                 android.graphics.Bitmap bitmap = loadPrimaryImage(itemId, 360);
@@ -722,5 +724,11 @@ public final class JellyfinActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = dp(7); list.addView(row, lp);
         if (action != null) { row.setFocusable(true); row.setClickable(true); row.setOnClickListener(v -> action.run()); }
     }
+    @Override protected void onDestroy() {
+        // Ignore any queued poster/UI callbacks from this Activity after rotation or exit.
+        requestGeneration++; detailGeneration++; posterGeneration++;
+        super.onDestroy();
+    }
+
     void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
 }
