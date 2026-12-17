@@ -45,3 +45,13 @@ The next cleanup must separate the player into (1) Jellyfin playback/control cod
 ## Current build behavior
 
 `build.sh` still compiles every Java file under `src/`. Phase 2 has removed only source files proven to be outside that dependency closure and isolated the application bootstrap; it has not yet reduced the compile root to only the manifest components.
+
+## Player UI helper extraction — phase 3
+
+The active player and Jellyfin library no longer call utility methods on the legacy Home activity.
+
+- Added PlayerUi.java for density conversion, rounded backgrounds, the animated spinner, Home/Back navigation to Jellyfin, shared artwork cache, and Jellyfin-only image loading.
+- PlayerActivity, JellyfinActivity and App now call PlayerUi directly.
+- IPTV category naming is owned by Iptv.groupName; the legacy Home method remains only as a delegating compatibility wrapper.
+- Home.java retains thin wrappers/aliases for its legacy code while sharing the same bounded bitmap cache.
+- The new artwork loader uses the configured Jellyfin origin, X-Emby-Token, no credential redirects, an 8 MB cap, and the existing sampling/RGB_565 policy.

@@ -21,6 +21,18 @@ import java.util.Set;
  * and refreshed at app start. This code carries no playlist of its own. Sources marked adult are kept apart (a Mature category, off by default).
  */
 final class Iptv {
+    /** IPTV group keys the app makes up itself, in the viewer's language (the key stays English); playlist group names pass through. */
+    static String groupName(String key) {
+        switch (key) {
+            case Iptv.ADULT_NAME: return App.t(R.string.home_group_mature);
+            case Iptv.MINE: return App.t(R.string.home_group_my_playlists);
+            case Iptv.STREAMS: return App.t(R.string.home_my_streams);
+            case "Other": return App.t(R.string.home_group_other);
+            case "Live": return App.t(R.string.home_group_live);
+            default: return key;
+        }
+    }
+
     /** Forget what was read so the next look uses the files now on disk. */
     static synchronized void reloadExtras() {
         cache = null;

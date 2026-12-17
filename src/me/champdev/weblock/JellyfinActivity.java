@@ -455,7 +455,7 @@ public final class JellyfinActivity extends Activity {
         }
     }
 
-    /** Random movie picks for Home. Keep this request on the configured Jellyfin origin and never follow redirects with credentials. */
+    /** Random movie picks for the Jellyfin library screen. Keep this request on the configured Jellyfin origin and never follow redirects with credentials. */
     /**
      * Fetch a poster without allowing Jellyfin credentials to follow an arbitrary
      * redirect. Same-origin redirects may retain the token; cross-origin redirects

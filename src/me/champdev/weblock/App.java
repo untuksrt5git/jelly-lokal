@@ -50,7 +50,7 @@ public class App extends Application {
 
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (level >= TRIM_MEMORY_RUNNING_CRITICAL) Home.images.evictAll();
+        if (level >= TRIM_MEMORY_RUNNING_CRITICAL) PlayerUi.images.evictAll();
     }
 
     @Override public void onCreate() {

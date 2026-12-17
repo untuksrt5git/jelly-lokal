@@ -45,15 +45,12 @@ public class Home extends Activity {
     // One accent, kept for play and progress; everything else is ink, two card tones and two text tones
     static final int BG = 0xFF08111F, CARD = 0xFF111E31, CARD_HI = 0xFF1B2C46, NAV = 0xFF0B1728, ACCENT = 0xFF28B8FF, TEXT = 0xFFF2F7FF, MUTED = 0xFF9AAAC0;
     static final int PURPLE = 0xFF8B5CF6;
-    // Decoded pictures: a sixth of the app's memory (it was a fixed 24 MB, about 17 posters, so scrolling back decoded them all again)
-    static final LruCache<String, Bitmap> images = new LruCache<String, Bitmap>((int) Math.min(Runtime.getRuntime().maxMemory() / 6, 64L << 20)) {
-        @Override protected int sizeOf(String k, Bitmap b) { return b.getAllocationByteCount(); }
-    };
-    // Pictures load on their own threads (the shared pool is busy with catalogs and WARP), one download per picture however many cards ask
-    static final java.util.concurrent.ExecutorService imagePool = java.util.concurrent.Executors.newFixedThreadPool(6);
-    static final Map<String, List<java.util.function.Consumer<Bitmap>>> loading = new HashMap<>();
-    static final Map<String, Long> failed = new java.util.concurrent.ConcurrentHashMap<>();   // address -> when it failed: not asked again for a while
-    static final long IMAGE_DISK_MAX = 200L << 20;
+    // Compatibility aliases; active Jellyfin/player screens use PlayerUi directly.
+    static final LruCache<String, Bitmap> images = PlayerUi.images;
+    static final java.util.concurrent.ExecutorService imagePool = PlayerUi.imagePool;
+    static final Map<String, List<java.util.function.Consumer<Bitmap>>> loading = PlayerUi.loading;
+    static final Map<String, Long> failed = PlayerUi.failed;
+    static final long IMAGE_DISK_MAX = PlayerUi.IMAGE_DISK_MAX;
 
     ScrollView page;
     LinearLayout col;
@@ -67,9 +64,7 @@ public class Home extends Activity {
     View firstCard;
     final Runnable warpChanged = this::updateChips;
 
-    static int dp(Context c, float v) {
-        return Math.round(v * c.getResources().getDisplayMetrics().density);
-    }
+    static int dp(Context c, float v) { return PlayerUi.dp(c, v); }
 
     int dp(float v) {
         return dp(this, v);
@@ -1642,33 +1637,9 @@ public class Home extends Activity {
     }
 
     /** Back to Home from any screen in one step: everything above it closes (the position is saved as each one stops). */
-    static Runnable holdRun;
-    static boolean held;   // a Back hold already sent us Home: the release must not go back one more screen
+    static boolean holdBack(Activity a, android.view.KeyEvent e) { return PlayerUi.holdBack(a, e); }
 
-    /**
-     * Holding Back for 3 seconds goes Home from any screen (a remote has no Home button on screen). Call it first in dispatchKeyEvent;
-     * true means the key is used up (the release that ends a hold). A normal press is left to the screen.
-     */
-    static boolean holdBack(Activity a, android.view.KeyEvent e) {
-        if (e.getKeyCode() != android.view.KeyEvent.KEYCODE_BACK) return false;
-        if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-            if (e.getRepeatCount() == 0 && a.getClass() != JellyfinActivity.class) {
-                App.main.removeCallbacks(holdRun);
-                held = false;
-                holdRun = () -> { held = true; Toast.makeText(App.app, App.t(R.string.home_going), Toast.LENGTH_SHORT).show(); goHome(a); };
-                App.main.postDelayed(holdRun, 3000);
-            }
-            return held;
-        }
-        App.main.removeCallbacks(holdRun);
-        boolean was = held;
-        held = false;
-        return was;
-    }
-
-    static void goHome(Activity a) {
-        a.startActivity(new Intent(a, JellyfinActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
-    }
+    static void goHome(Activity a) { PlayerUi.goHome(a); }
 
     View channelCard(Iptv.Channel c, int cols, String row) {
         int px = dp(squareDp(cols));
@@ -1752,17 +1723,7 @@ public class Home extends Activity {
         return t;
     }
 
-    /** IPTV group keys the app makes up itself, in the viewer's language (the key stays English); playlist group names pass through. */
-    static String groupName(String key) {
-        switch (key) {
-            case Iptv.ADULT_NAME: return App.t(R.string.home_group_mature);
-            case Iptv.MINE: return App.t(R.string.home_group_my_playlists);
-            case Iptv.STREAMS: return App.t(R.string.home_my_streams);
-            case "Other": return App.t(R.string.home_group_other);
-            case "Live": return App.t(R.string.home_group_live);
-            default: return key;
-        }
-    }
+    static String groupName(String key) { return Iptv.groupName(key); }
 
     /** Ask for an M3U link and a name, download it, and give its channels their own row on the IPTV tab. */
     void addPlaylistDialog() {
@@ -3726,33 +3687,9 @@ public class Home extends Activity {
         else if (r.bottom + dp(48) > y + h) page.smoothScrollTo(0, r.bottom + dp(48) - h);
     }
 
-    /** A turning arc, drawn frame by frame from the clock. The stock ProgressBar stands still where the system's animations are off (Mi TV), which looks like a hang. */
-    static class Spinner extends View {
-        final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    static class Spinner extends PlayerUi.Spinner { Spinner(Context context) { super(context); } }
 
-        Spinner(Context c) {
-            super(c);
-            paint.setStyle(android.graphics.Paint.Style.STROKE);
-            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            paint.setColor(ACCENT);
-        }
-
-        @Override protected void onDraw(android.graphics.Canvas cv) {
-            float side = Math.min(getWidth(), getHeight()), w = side / 9;
-            float x = (getWidth() - side) / 2 + w, y = (getHeight() - side) / 2 + w;
-            paint.setStrokeWidth(w);
-            cv.rotate(android.os.SystemClock.uptimeMillis() % 900 * 0.4f, getWidth() / 2f, getHeight() / 2f);   // a turn in 0.9 s
-            cv.drawArc(x, y, x + side - 2 * w, y + side - 2 * w, 0, 270, false, paint);
-            postInvalidateOnAnimation();   // only while it is drawn: hidden, it stops
-        }
-    }
-
-    static GradientDrawable rounded(int color, int radius) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(radius);
-        return g;
-    }
+    static GradientDrawable rounded(int color, int radius) { return PlayerUi.rounded(color, radius); }
 
     TextView text(String s, float sp, int color, boolean bold) {
         TextView t = new TextView(this);
@@ -3839,149 +3776,11 @@ public class Home extends Activity {
     }
 
     /** The same picture at any size already in memory (a card shows a poster smaller than a title page does); null when none is. */
-    static Bitmap anySize(String url) {
-        for (Map.Entry<String, Bitmap> e : images.snapshot().entrySet()) if (e.getKey().startsWith(url + "@")) return e.getValue();
-        return null;
-    }
-
-    void show(ImageView into, Bitmap b, View placeholder) {
-        into.setImageBitmap(b);
-        if (placeholder != null) placeholder.setVisibility(View.GONE);
-    }
-
-    /**
-     * Jelly Lokal artwork must use the same Wi-Fi/origin policy as Jellyfin API and playback.
-     * Never put the account token in an image URL or send Jellyfin requests through WARP.
-     */
-    private static InputStream openImageStream(String address, String referer) throws Exception {
-        if (!App.jellyfinOnly) return Warp.openPublic(address, 7000, 22000, referer);
-        java.net.URL target = new java.net.URL(address);
-        JellyfinNetworkPolicy.validateConfiguredMedia(App.app, target);
-        String token = SecretStore.get(App.app, "jellyfin_token");
-        if (token.isEmpty()) throw new SecurityException("Jellyfin session is unavailable");
-        java.net.HttpURLConnection connection = JellyfinNetworkPolicy.openConnection(App.app, target);
-        connection.setConnectTimeout(9000);
-        connection.setReadTimeout(15000);
-        connection.setInstanceFollowRedirects(false);
-        connection.setRequestProperty("Accept", "image/*");
-        connection.setRequestProperty("X-Emby-Token", token);
-        try {
-            int status = connection.getResponseCode();
-            long length = connection.getContentLengthLong();
-            if (status < 200 || status >= 300 || length > 8L * 1024 * 1024) {
-                throw new IOException(status >= 300 && status < 400
-                    ? "Jellyfin image redirect blocked" : status < 200 || status >= 300
-                    ? "Jellyfin image HTTP " + status : "Jellyfin image exceeds the 8 MB limit");
-            }
-            return new java.io.FilterInputStream(connection.getInputStream()) {
-                @Override public void close() throws IOException {
-                    try { super.close(); } finally { connection.disconnect(); }
-                }
-            };
-        } catch (Exception error) {
-            connection.disconnect();
-            throw error;
-        }
-    }
-
-    static Bitmap fetch(String url) {
-        return fetch(url, 480, "");
-    }
-
-    /** Pictures nobody has looked at for 60 days leave the disk (reading one counts as looking), and the oldest go first when the folder passes 200 MB. */
-    static void trimImages() {
-        File[] all = new File(App.app.getFilesDir(), "img").listFiles();
-        if (all == null) return;
-        long old = System.currentTimeMillis() - 60L * 24 * 3600 * 1000, total = 0;
-        java.util.Arrays.sort(all, java.util.Comparator.comparingLong(File::lastModified).reversed());   // newest first
-        for (File f : all) {
-            total += f.length();
-            boolean stale = f.getName().endsWith(".tmp") && System.currentTimeMillis() - f.lastModified() > 3600000;   // not one being written now
-            if (f.lastModified() < old || total > IMAGE_DISK_MAX || stale) f.delete();
-        }
-    }
-
-    static Bitmap fetch(String url, int min) {
-        return fetch(url, min, "");
-    }
-
-    static Bitmap fetch(String url, int min, String referer) {
-        Long bad = failed.get(url);
-        if (bad != null && System.currentTimeMillis() - bad < 90 * 1000) return null;   // short cooldown: transient host failures can recover quickly
-        try {
-            byte[] sha = MessageDigest.getInstance("SHA-1").digest(url.getBytes("UTF-8"));
-            StringBuilder name = new StringBuilder();
-            for (byte x : sha) name.append(String.format("%02x", x));
-            // Kept in app storage (not cache) so Continue watching posters survive cache clears
-            File dir = new File(App.app.getFilesDir(), "img");
-            dir.mkdirs();
-            File f = new File(dir, name.toString());
-            if (!f.exists()) {
-                File tmp = new File(dir, name + "." + Thread.currentThread().getId() + ".tmp");   // two sizes of one picture can load at once
-                Exception downloadError = null;
-                for (int attempt = 0; attempt < 2; attempt++) {
-                    try (InputStream in = openImageStream(url, referer); FileOutputStream out = new FileOutputStream(tmp)) {
-                        byte[] buf = new byte[16384];
-                        long total = 0;
-                        for (int n; (n = in.read(buf)) > 0; ) {
-                            total += n;
-                            if (total > 8L * 1024 * 1024) throw new IOException("Image exceeds the 8 MB limit");
-                            out.write(buf, 0, n);
-                        }
-                        downloadError = null;
-                        break;
-                    } catch (Exception e) {
-                        downloadError = e;
-                        tmp.delete();
-                        if (attempt == 0) {
-                            try { Thread.sleep(450); } catch (InterruptedException interrupted) {
-                                Thread.currentThread().interrupt();
-                                throw new IOException("Image retry interrupted", interrupted);
-                            }
-                        }
-                    }
-                }
-                if (downloadError != null) throw downloadError;
-                if (!tmp.renameTo(f)) return null;
-            } else if (System.currentTimeMillis() - f.lastModified() > 24L * 3600 * 1000) f.setLastModified(System.currentTimeMillis());
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            BitmapFactory.decodeFile(f.getPath(), o);
-            if (o.outWidth <= 0 || o.outHeight <= 0) {
-                android.util.Log.w("JellyLokalPoster", "Invalid image bounds; mime=" + o.outMimeType
-                    + ", bytes=" + f.length() + ", host=" + android.net.Uri.parse(url).getHost());
-            } else {
-                android.util.Log.d("JellyLokalPoster", "Image bounds=" + o.outWidth + "x" + o.outHeight
-                    + ", mime=" + o.outMimeType + ", host=" + android.net.Uri.parse(url).getHost());
-            }
-            o.inSampleSize = 1;
-            while (o.outWidth / (o.inSampleSize * 2) >= min) o.inSampleSize *= 2;
-            o.inJustDecodeBounds = false;
-            // No bigger than it is shown: a 500 px poster on a 280 px card was four times the memory it needed
-            int w = o.outWidth / o.inSampleSize;
-            if (w > min * 1.2f) { o.inScaled = true; o.inDensity = w; o.inTargetDensity = min; }
-            // Photos on cards need no see-through layer: half the memory (big backdrops keep full colour for their soft shades)
-            if (min <= 400 && "image/jpeg".equals(o.outMimeType)) o.inPreferredConfig = Bitmap.Config.RGB_565;
-            Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
-            if (b != null) b.setDensity(Bitmap.DENSITY_NONE);   // the scaling above was ours, not a screen density
-            if (b == null) {
-                android.util.Log.w("JellyLokalPoster", "Bitmap decode failed; mime=" + o.outMimeType
-                    + ", bounds=" + o.outWidth + "x" + o.outHeight + ", bytes=" + f.length()
-                    + ", host=" + android.net.Uri.parse(url).getHost());
-                f.delete();
-                failed.put(url, System.currentTimeMillis());
-            }
-            return b;
-        } catch (Exception e) {
-            android.util.Log.w("JellyLokalPoster", "Poster fetch failed; host=" + android.net.Uri.parse(url).getHost()
-                + ", reason=" + e.getClass().getSimpleName() + ": " + e.getMessage());
-            failed.put(url, System.currentTimeMillis());
-            return null;
-        } catch (OutOfMemoryError e) {
-            images.evictAll();
-            return null;
-        }
-    }
+    static Bitmap anySize(String url) { return PlayerUi.anySize(url); }
+    static void trimImages() { PlayerUi.trimImages(); }
+    static Bitmap fetch(String url) { return PlayerUi.fetch(url); }
+    static Bitmap fetch(String url, int min) { return PlayerUi.fetch(url, min); }
+    static Bitmap fetch(String url, int min, String referer) { return PlayerUi.fetch(url, min, referer); }
 
     void toast(String s) {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
