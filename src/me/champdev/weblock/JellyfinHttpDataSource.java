@@ -109,7 +109,11 @@ final class JellyfinHttpDataSource implements DataSource {
                 }
                 openedUri = Uri.parse(target.toExternalForm());
                 long responseLength = connection.getHeaderFieldLong("Content-Length", C.LENGTH_UNSET);
-                if (spec.length != C.LENGTH_UNSET) {
+                if (code == HttpURLConnection.HTTP_PARTIAL && responseLength != C.LENGTH_UNSET) {
+                    // A 206 response may legitimately be shorter than the requested
+                    // range at the end of a file; trust the actual returned byte count.
+                    bytesRemaining = responseLength;
+                } else if (spec.length != C.LENGTH_UNSET) {
                     bytesRemaining = spec.length;
                 } else if (code == HttpURLConnection.HTTP_OK && position > 0
                         && responseLength != C.LENGTH_UNSET) {
