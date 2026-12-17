@@ -69,7 +69,7 @@ jobs:
       # Pull-request builds are untrusted validation only. Never expose release
       # signing secrets to PR code or PR-controlled workflow changes.
       - name: Signing key (trusted events only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
@@ -89,7 +89,7 @@ jobs:
       # A push to main is a release-line build: never silently create a new
       # signing identity when the stable release keystore is missing.
       - name: Require stable signing key on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: |
           set -eu
           test -s release.jks || { echo "::error::KEYSTORE_B64 is required for main builds; refusing to generate a new signing identity."; exit 1; }
