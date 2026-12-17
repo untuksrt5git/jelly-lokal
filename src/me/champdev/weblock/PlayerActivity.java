@@ -2230,9 +2230,13 @@ public class PlayerActivity extends Activity {
             playerRoot.requestApplyInsets();
             playerRoot.requestLayout();
             fit();
+            // Keep fullscreen state tied to the actual device orientation, just as
+            // the shared player keeps its immersive root flags stable across rotation.
+            fullscreenMode = !App.tv && landscape();
             syncFullscreenButton();
             refreshChips();
-            applyFullscreenSystemUi();
+            // Do not re-apply decor-only system UI flags here: buildUi owns the
+            // root immersive flags, and mixing two flag owners can hide the HUD.
             // Rotation can coincide with the old auto-hide deadline. Reset it so
             // the controls are not hidden immediately after the layout changes.
             showControls();
