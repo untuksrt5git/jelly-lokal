@@ -3917,7 +3917,7 @@ public class PlayerActivity extends Activity {
         String host = in.getStringExtra("jellyfinServer");
         String itemId = in.getStringExtra("jellyfinItemId");
         String authToken = SecretStore.get(this, "jellyfin_token");
-        if (host == null || itemId == null || authToken == null || jellyfinStopped) return;
+        if (host == null || itemId == null || authToken == null || authToken.isEmpty() || jellyfinStopped) return;
         if (event.equals("Playing")) {
             if (jellyfinStarted || jellyfinStartPending) return;
             long now = SystemClock.elapsedRealtime();
