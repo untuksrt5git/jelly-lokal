@@ -73,6 +73,8 @@ public class PlayerActivity extends Activity {
     static final int REQ_CAST = 7, REQ_SUBTITLE = 8;
     String casting;                  // the TV this video was sent to, while the phone is its remote
     static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.25f, 2.5f, 2.75f, 3f};
+    static final float[] QUICK_SPEEDS = {1f, 1.5f, 2f, 3f};
+    static final String[] QUICK_SPEED_LABELS = {"1x", "1.5x", "2x", "3x"};
     static final int GESTURE_BAR_DP = 140;
 
     ExoPlayer player;
@@ -2697,6 +2699,34 @@ public class PlayerActivity extends Activity {
         return n;
     }
 
+    void setQuickSpeed(float speed) {
+        if (player == null || !Float.isFinite(speed) || speed <= 0f) return;
+        player.setPlaybackSpeed(speed);
+        refreshChips();
+        say(speed == (long) speed ? ((long) speed) + "x" : speed + "x");
+        showControls();
+    }
+
+    void showQuickSpeedDialog() {
+        if (player == null || isFinishing()) return;
+        float current = player.getPlaybackParameters().speed;
+        int checked = 0;
+        for (int i = 0; i < QUICK_SPEEDS.length; i++) {
+            if (Math.abs(QUICK_SPEEDS[i] - current) < 0.01f) {
+                checked = i;
+                break;
+            }
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("Playback Speed")
+            .setSingleChoiceItems(QUICK_SPEED_LABELS, checked, (dialog, which) -> {
+                if (which >= 0 && which < QUICK_SPEEDS.length) setQuickSpeed(QUICK_SPEEDS[which]);
+                dialog.dismiss();
+            })
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+    }
+
     void pickSpeed() {
         String[] labels = new String[SPEEDS.length];
         for (int i = 0; i < labels.length; i++) labels[i] = speedLabel(SPEEDS[i]) + (SPEEDS[i] == player.getPlaybackParameters().speed ? "  \u2713" : "");
@@ -3146,7 +3176,10 @@ public class PlayerActivity extends Activity {
         List<Runnable> acts = new ArrayList<>();
         List<Integer> icons = new ArrayList<>();
         labels.add(App.t(R.string.player_speed_now, speedLabel(player.getPlaybackParameters().speed)));
-        acts.add(this::pickSpeed);
+        acts.add(this::pickSpeed); // full speed range
+        icons.add(R.drawable.ic_p_speed);
+        labels.add("Quick speed (1x / 1.5x / 2x / 3x)");
+        acts.add(this::showQuickSpeedDialog);
         icons.add(R.drawable.ic_p_speed);
         icons.add(R.drawable.ic_p_volume);
         labels.add(App.t(R.string.player_sound_boost_now, boostLabel(boost), voice == 0 ? App.t(R.string.player_off) : String.valueOf(voice)));
@@ -3422,7 +3455,10 @@ public class PlayerActivity extends Activity {
         shelfOpen = false;
         if (bottomBar != null) {
             bottomBar.setTranslationY(0f);
-            bottomBar.setBackground(null);
+            bottomBar.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00000000, 0xCC000000}
+            ));
         }
         if (controls != null) controls.setVisibility(View.VISIBLE);
         rowFocus(true);
