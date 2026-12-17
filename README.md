@@ -8,9 +8,8 @@
 - Browse Movies and Series, search the library, and sort the results.
 - View Continue Watching and Newly Added shelves, plus a random movie shelf in the Movies view.
 - Open item details, resume playback, and report playback progress to Jellyfin.
-- Use the native player with subtitle and audio-track selection, picture-in-picture support, and quick playback speeds (1×, 1.5×, 2× and 3×).
-- Download supported media for offline viewing.
-- Choose the Jellyfin screen theme: Midnight, OLED Black or Graphite.
+- Use the native player with subtitle and audio-track selection, picture-in-picture on supported phone and tablet devices, and quick playback speeds (1×, 1.5×, 2× and 3×).
+- Choose the Jellyfin screen theme: Midnight blue, OLED black or Graphite.
 
 Jelly Lokal does not host or provide media. Your Jellyfin server, library access and media files remain under your control.
 
@@ -42,8 +41,9 @@ DEBUG_TV=1 ./build.sh
 
 - `src/me/champdev/weblock/JellyfinActivity.java`: Jellyfin connection, library, item details and playback handoff.
 - `src/me/champdev/weblock/PlayerActivity.java`: native playback UI and controls.
-- `src/me/champdev/weblock/JellyfinPlayback.java` and `JellyfinHttpDataSource.java`: Jellyfin stream negotiation and authenticated media delivery.
-- `src/me/champdev/weblock/Downloads*.java`: download UI and background download service.
+- `src/me/champdev/weblock/JellyfinPlayback.java`, `JellyfinHttpDataSource.java` and `JellyfinPlaybackReporter.java`: stream negotiation, authenticated media delivery and playback-session reporting.
+- `src/me/champdev/weblock/PlayerUi.java`: shared player and Jellyfin artwork/UI helpers.
+- `src/me/champdev/weblock/Downloads.java`, `DownloadsActivity.java` and `DownloadService.java`: retained download-manager code. A download action is not currently exposed for Jellyfin library playback.
 - `res/`: application and player resources.
 
 See [REBUILD_BASELINE.md](REBUILD_BASELINE.md) for the current architecture and notes about retained shared player helpers.
