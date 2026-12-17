@@ -64,10 +64,10 @@ public final class JellyfinActivity extends Activity {
             try {
                 SecretStore.put(this, "jellyfin_token", legacyToken);
                 token = legacyToken;
-                p.edit().remove("token").apply();
+                p.edit().remove("token").commit();
             } catch (Exception migrationError) {
                 token = "";
-                p.edit().remove("token").remove("userId").apply();
+                p.edit().remove("token").remove("userId").commit();
                 SecretStore.remove(this, "jellyfin_token");
             }
         } else if (p.contains("token")) {
