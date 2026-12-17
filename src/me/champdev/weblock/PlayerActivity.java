@@ -97,6 +97,8 @@ public class PlayerActivity extends Activity {
     long hideAt;
     LinearLayout chipRow;
     LinearLayout speedQuickRail;
+    TextView speedToggle;
+    boolean speedRailExpanded;
     final float[] QUICK_SPEEDS = {1f, 1.5f, 2f, 3f};
     boolean fullscreenMode;
     ImageView fullscreenTop, zoomTop;
@@ -601,40 +603,7 @@ public class PlayerActivity extends Activity {
     }
 
     void buildUi() {
-        FrameLayout root = new FrameLayout(this) {
-            @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
-                int action = ev.getActionMasked();
-                if (action == MotionEvent.ACTION_DOWN) {
-                    gestureDownPrepared = !isInteractiveTouchTarget(this, ev.getX(), ev.getY());
-                    gestureIntercepting = false;
-                    if (gestureDownPrepared) swipe(this, ev); // initialize coordinates and tap detector before a child can own the stream
-                    return false;
-                }
-                if (gestureIntercepting) return true;
-                if (action == MotionEvent.ACTION_MOVE && gestureDownPrepared) {
-                    float dx = ev.getX() - downX;
-                    float dy = ev.getY() - downY;
-                    float slop = dp(14);
-                    boolean horizontalSeek = !App.tv && player != null
-                        && !player.isCurrentMediaItemLive()
-                        && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)
-                        && downX > getWidth() * 0.12f && downX < getWidth() * 0.88f
-                        && downY > getHeight() * 0.12f && downY < getHeight() * 0.88f;
-                    boolean verticalControl = swipeOn()
-                        && Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)
-                        && downX >= dp(28) && downX <= getWidth() - dp(28);
-                    if (horizontalSeek || verticalControl) {
-                        gestureIntercepting = true;
-                        return true; // cancel the child target and route the rest of this gesture to the player
-                    }
-                }
-                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                    gestureDownPrepared = false;
-                }
-                return false;
-            }
-
-        };
+        FrameLayout root = new FrameLayout(this);
         playerRoot = root;
         root.setBackgroundColor(Color.BLACK);
         root.setDefaultFocusHighlightEnabled(false);   // a remote key would grey out the whole picture
@@ -643,6 +612,16 @@ public class PlayerActivity extends Activity {
         texture = new android.view.TextureView(this);
         texture.setVisibility(View.GONE);
         root.addView(texture, new FrameLayout.LayoutParams(-1, -1));
+
+        // Dedicated transparent gesture surface: it sits above the video but
+        // below every player control. Controls receive their own taps; every
+        // otherwise-empty part of the picture delivers a complete DOWN/MOVE/UP
+        // sequence directly to the StreamHub-style gesture handler.
+        FrameLayout gestureLayer = new FrameLayout(this);
+        gestureLayer.setBackgroundColor(Color.TRANSPARENT);
+        gestureLayer.setClickable(true);
+        gestureLayer.setFocusable(false);
+        root.addView(gestureLayer, new FrameLayout.LayoutParams(-1, -1));
         // Keep video surfaces passive. The full-screen root owns gestures, matching
         // StreamHub: video surfaces and the TextureView swap must not steal the stream.
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -853,6 +832,20 @@ public class PlayerActivity extends Activity {
         speedQuickRail.setGravity(Gravity.CENTER);
         speedQuickRail.setPadding(dp(4), dp(5), dp(4), dp(5));
         speedQuickRail.setBackground(rounded(0x9908101D));
+        speedToggle = new TextView(this);
+        speedToggle.setTextColor(Color.WHITE);
+        speedToggle.setTextSize(11);
+        speedToggle.setTypeface(null, android.graphics.Typeface.BOLD);
+        speedToggle.setGravity(Gravity.CENTER);
+        speedToggle.setSingleLine(true);
+        speedToggle.setPadding(dp(3), 0, dp(3), 0);
+        speedToggle.setBackground(rounded(0xCC263448));
+        speedToggle.setContentDescription("Show playback speed options");
+        speedToggle.setOnClickListener(v -> {
+            speedRailExpanded = !speedRailExpanded;
+            updateSpeedRailVisibility();
+        });
+        speedQuickRail.addView(speedToggle, new LinearLayout.LayoutParams(dp(48), dp(34)));
         for (float quickSpeed : QUICK_SPEEDS) {
             TextView speedButton = new TextView(this);
             speedButton.setText(speedLabel(quickSpeed));
@@ -866,10 +859,13 @@ public class PlayerActivity extends Activity {
             LinearLayout.LayoutParams speedLp = new LinearLayout.LayoutParams(dp(48), dp(36));
             speedLp.bottomMargin = dp(4);
             speedQuickRail.addView(speedButton, speedLp);
+            speedButton.setVisibility(View.GONE);
             speedButton.setOnClickListener(v -> {
                 if (player == null) return;
                 float value = (Float) v.getTag();
                 player.setPlaybackSpeed(value);
+                speedRailExpanded = false;
+                updateSpeedRailVisibility();
                 refreshQuickSpeedButtons();
                 refreshChips();
                 showControls();
@@ -880,6 +876,7 @@ public class PlayerActivity extends Activity {
         speedRailLp.rightMargin = dp(10);
         overlay.addView(speedQuickRail, speedRailLp);
         refreshQuickSpeedButtons();
+        updateSpeedRailVisibility();
         controls = overlay;
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
 
@@ -1041,20 +1038,9 @@ public class PlayerActivity extends Activity {
             bottomBar.setPadding(pad2 + l, dp(30), pad2 + r, dp(10) + bt);
             return in;
         });
-        root.setOnClickListener(v -> { if (hudTapRestored) { hudTapRestored = false; return; } if (panel != null) closePanel(); else if (controls.getVisibility() == View.VISIBLE) hideControls(); else showControls(); });
-        // Match StreamHub's event routing: receive the complete DOWN/MOVE/UP
-        // sequence at the player root, not on a SurfaceView/TextureView that may
-        // be replaced, resized, or covered by the control overlay.
-        root.setOnTouchListener((v, ev) -> {
-            if (gestureDownPrepared && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                gestureDownPrepared = false;
-                return true; // DOWN was initialized once by onInterceptTouchEvent().
-            }
-            gestureDownPrepared = false;
+        gestureLayer.setOnTouchListener((v, ev) -> {
             swipe(v, ev);
-            if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL)
-                gestureIntercepting = false;
-            return true; // the gesture detector owns video taps; don't fall through to a second root click.
+            return true;
         });
         setContentView(root);
         // The player root is the single owner of immersive flags. Do not let the
@@ -1066,25 +1052,6 @@ public class PlayerActivity extends Activity {
 
     float downX, downY, startLevel;
     int swipeKind;   // 0 undecided, 1 brightness, 2 volume, -1 not a vertical swipe
-    boolean gestureDownPrepared, gestureIntercepting;
-
-    /** True only when the initial point belongs to an actual interactive child control. */
-    boolean isInteractiveTouchTarget(View view, float x, float y) {
-        if (view == null || view.getVisibility() != View.VISIBLE || !view.isEnabled()) return false;
-        if (view instanceof android.view.ViewGroup) {
-            android.view.ViewGroup group = (android.view.ViewGroup) view;
-            for (int i = group.getChildCount() - 1; i >= 0; i--) {
-                View child = group.getChildAt(i);
-                float cx = x - child.getLeft() + group.getScrollX();
-                float cy = y - child.getTop() + group.getScrollY();
-                if (cx >= 0 && cy >= 0 && cx < child.getWidth() && cy < child.getHeight()
-                    && isInteractiveTouchTarget(child, cx, cy)) return true;
-            }
-        }
-        return view != playerRoot && (view.isClickable() || view.isLongClickable() || view.isFocusable())
-            && x >= 0 && y >= 0 && x < view.getWidth() && y < view.getHeight();
-    }
-
     /** Settings, Player: swiping up and down on the picture changes the brightness (left half) and the volume (right half). On unless turned off. */
     static boolean swipeOn() {
         return App.prefs.getBoolean("swipeControls", true);
@@ -1491,10 +1458,20 @@ public class PlayerActivity extends Activity {
         fpsFrames = 0;
     };
 
+    void updateSpeedRailVisibility() {
+        if (speedQuickRail == null || speedToggle == null) return;
+        float active = player == null ? 1f : player.getPlaybackParameters().speed;
+        speedToggle.setText(speedLabel(active) + (speedRailExpanded ? " ▲" : " ▼"));
+        speedToggle.setContentDescription(speedRailExpanded
+            ? "Hide playback speed options" : "Show playback speed options");
+        for (int i = 1; i < speedQuickRail.getChildCount(); i++)
+            speedQuickRail.getChildAt(i).setVisibility(speedRailExpanded ? View.VISIBLE : View.GONE);
+    }
+
     void refreshQuickSpeedButtons() {
         if (speedQuickRail == null || player == null) return;
         float active = player.getPlaybackParameters().speed;
-        for (int i = 0; i < speedQuickRail.getChildCount(); i++) {
+        for (int i = 1; i < speedQuickRail.getChildCount(); i++) {
             TextView button = (TextView) speedQuickRail.getChildAt(i);
             float value = (Float) button.getTag();
             boolean selected = Math.abs(active - value) < 0.01f;
@@ -1502,6 +1479,7 @@ public class PlayerActivity extends Activity {
             button.setBackground(rounded(selected ? Home.ACCENT : 0x6637465C));
             button.setContentDescription("Playback speed " + speedLabel(value));
         }
+        updateSpeedRailVisibility();
     }
 
     // What each button shows right now: the actual quality, audio, subtitles, speed, zoom, server and episode
