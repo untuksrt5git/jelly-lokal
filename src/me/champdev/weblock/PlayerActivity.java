@@ -777,7 +777,8 @@ public class PlayerActivity extends Activity {
         // Dedicated compact speed controls: these are separate from the swipe surface and
         // from fitChips(), so adding them never squeezes/reorders the existing action chips.
         speedRow = new LinearLayout(this);
-        speedRow.setGravity(Gravity.CENTER);
+        speedRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        speedRow.setPadding(0, 0, dp(4), 0);
         speedRow.setOrientation(LinearLayout.HORIZONTAL);
         speedRow.setClipChildren(false);
         speedRow.setClipToPadding(false);
