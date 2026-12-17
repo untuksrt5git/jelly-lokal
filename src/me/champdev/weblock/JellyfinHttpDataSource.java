@@ -109,7 +109,17 @@ final class JellyfinHttpDataSource implements DataSource {
                 }
                 openedUri = Uri.parse(target.toExternalForm());
                 long responseLength = connection.getHeaderFieldLong("Content-Length", C.LENGTH_UNSET);
-                bytesRemaining = spec.length != C.LENGTH_UNSET ? spec.length : responseLength;
+                if (spec.length != C.LENGTH_UNSET) {
+                    bytesRemaining = spec.length;
+                } else if (code == HttpURLConnection.HTTP_OK && position > 0
+                        && responseLength != C.LENGTH_UNSET) {
+                    // Some Jellyfin reverse proxies ignore Range and return the full
+                    // entity. We have already skipped 'position' bytes above, so only
+                    // the remainder is available to Media3.
+                    bytesRemaining = Math.max(0, responseLength - position);
+                } else {
+                    bytesRemaining = responseLength;
+                }
                 return bytesRemaining;
             } catch (SecurityException e) {
                 closeQuietly();
