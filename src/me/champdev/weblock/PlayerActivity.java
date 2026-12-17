@@ -151,6 +151,29 @@ public class PlayerActivity extends Activity {
         return intent;
     }
 
+    /**
+     * PlayerActivity owns its entire playback lifecycle. Without this entry point Android
+     * creates a blank Activity: buildUi() and startPlayer() are not called automatically.
+     */
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        current = this;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        String url = getIntent().getStringExtra("url");
+        if (url == null || url.trim().isEmpty()) {
+            finish();
+            return;
+        }
+
+        // Keep resume keys free of transient query credentials and reset subtitle timing per video.
+        base = MediaUrl.path(url);
+        Subs.delayMs = 0;
+
+        buildUi();
+        startPlayer(url);
+    }
+
     /** Recommendations are available only for an active Jellyfin playback session. */
     void moreShelf() {
         if (!getIntent().hasExtra("jellyfinItemId")) {
