@@ -12,7 +12,7 @@ VERSION_NAME=${VERSION_NAME:-1.0.0-jellylokal.1}   # CI overrides both from the 
 VERSION="--version-code $VERSION_CODE --version-name $VERSION_NAME"
 cd "$(dirname "$0")"
 # Refresh the security-patched Guava runtime before javac and D8.
-./scripts/update-android-deps.sh
+sh ./scripts/update-android-deps.sh
 LIBS=$(printf "%s:" libs/*.jar)
 rm -rf build && mkdir -p build/classes
 # Jelly Lokal only needs the Sinhala subtitle font from the shared asset set.
