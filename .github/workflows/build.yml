@@ -103,18 +103,28 @@ jobs:
             exit 1
           fi
           KEYSTORE_BYTES=$(wc -c < release.jks | tr -d '[:space:]')
-          echo "Decoded keystore size: $KEYSTORE_BYTES bytes."
+          KEYSTORE_SHA256=$(sha256sum release.jks | awk '{print $1}')
+          KEYSTORE_MAGIC=$(od -An -N4 -tx1 release.jks | tr -d '[:space:]')
+          echo "Decoded keystore: bytes=$KEYSTORE_BYTES sha256=$KEYSTORE_SHA256 header=$KEYSTORE_MAGIC."
           printf '%s' "$KEYSTORE_PASS_CLEAN" > release.pass
 
-          # JDK 17 defaults to PKCS12, but an existing key may be JKS.
-          # Detect the real format instead of relying on the filename extension.
+          # Detect the actual Java KeyStore format instead of relying on its extension.
           KEYSTORE_TYPE=""
-          if keytool -list -storetype PKCS12 -keystore release.jks -storepass "$KEYSTORE_PASS_CLEAN" > /tmp/keystore-list.txt 2>/dev/null; then
-            KEYSTORE_TYPE="PKCS12"
-          elif keytool -list -storetype JKS -keystore release.jks -storepass "$KEYSTORE_PASS_CLEAN" > /tmp/keystore-list.txt 2>/dev/null; then
-            KEYSTORE_TYPE="JKS"
-          else
-            echo "::error::Runner could not open the decoded keystore as PKCS12 or JKS. Check KEYSTORE_PASS, Base64 source file, and password character encoding."
+          for candidate in PKCS12 JKS JCEKS; do
+            if keytool -list -storetype "$candidate" -keystore release.jks -storepass "$KEYSTORE_PASS_CLEAN" > "/tmp/keystore-$candidate.txt" 2> "/tmp/keystore-$candidate.err"; then
+              KEYSTORE_TYPE="$candidate"
+              cp "/tmp/keystore-$candidate.txt" /tmp/keystore-list.txt
+              break
+            fi
+          done
+          if [ -z "$KEYSTORE_TYPE" ]; then
+            echo "::error::Runner could not open the decoded keystore as PKCS12, JKS, or JCEKS."
+            echo "Safe keytool diagnostics (no secret values):"
+            for candidate in PKCS12 JKS JCEKS; do
+              detail=$(tail -n 2 "/tmp/keystore-$candidate.err" | tr '\\r\\n' ' ')
+              echo "$candidate: $detail"
+            done
+            echo "Compare the decoded SHA-256 above with the local keystore file. If hashes match, re-enter the exact local keystore password in KEYSTORE_PASS."
             exit 1
           fi
 
