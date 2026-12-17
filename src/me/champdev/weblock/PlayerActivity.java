@@ -3425,6 +3425,7 @@ public class PlayerActivity extends Activity {
             bottomBar.setBackground(null);
         }
         if (controls != null) controls.setVisibility(View.VISIBLE);
+        rowFocus(true);
         showControls();
     }
 
