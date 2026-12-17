@@ -41,6 +41,12 @@ jobs:
           javac -d build/network-guard-test src/me/champdev/weblock/NuvioNetworkGuard.java test/NuvioNetworkGuardTest.java
           java -cp build/network-guard-test me.champdev.weblock.NuvioNetworkGuardTest
 
+      - name: Test media URL normalization
+        run: |
+          mkdir -p build/media-url-test
+          javac -d build/media-url-test src/me/champdev/weblock/MediaUrl.java test/MediaUrlTest.java
+          java -cp build/media-url-test me.champdev.weblock.MediaUrlTest
+
       - name: Test download header policy
         run: |
           mkdir -p build/download-header-test
