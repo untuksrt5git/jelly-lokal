@@ -76,6 +76,7 @@ public class PlayerActivity extends Activity {
     static final int GESTURE_BAR_DP = 140;
 
     ExoPlayer player;
+    FrameLayout playerRoot;
     SurfaceView surface;
     android.view.TextureView texture;   // Crop and Stretch draw here (see fit)
     boolean onTexture;
@@ -601,6 +602,7 @@ public class PlayerActivity extends Activity {
 
     void buildUi() {
         FrameLayout root = new FrameLayout(this);
+        playerRoot = root;
         root.setBackgroundColor(Color.BLACK);
         root.setDefaultFocusHighlightEnabled(false);   // a remote key would grey out the whole picture
         surface = new SurfaceView(this);
@@ -2208,15 +2210,31 @@ public class PlayerActivity extends Activity {
         if (hasFocus && fullscreenMode) applyFullscreenSystemUi();
     }
 
-    // Phone turned (or the Full screen button): the button row gets the new width, the picture refits through the layout listener
+    // Keep the existing player hierarchy alive across rotation, then remeasure it
+    // after Android has applied the new configuration and window insets.
     @Override public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
-        if (chipRow == null) return;
-        int pad = dp(24);
-        chipRow.getLayoutParams().width = getResources().getDisplayMetrics().widthPixels - 2 * pad;
+        if (playerRoot == null || chipRow == null) return;
         chipLayoutKey = "";
-        syncFullscreenButton();
-        refreshChips();
+        playerRoot.post(() -> {
+            if (isFinishing() || isDestroyed() || playerRoot == null) return;
+            int width = playerRoot.getWidth();
+            if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
+            android.view.ViewGroup.LayoutParams rowParams = chipRow.getLayoutParams();
+            if (rowParams != null) {
+                rowParams.width = Math.max(0, width - 2 * dp(24));
+                chipRow.setLayoutParams(rowParams);
+            }
+            playerRoot.requestApplyInsets();
+            playerRoot.requestLayout();
+            fit();
+            syncFullscreenButton();
+            refreshChips();
+            applyFullscreenSystemUi();
+            // Rotation can coincide with the old auto-hide deadline. Reset it so
+            // the controls are not hidden immediately after the layout changes.
+            showControls();
+        });
     }
 
     // Fit letterboxes (nothing stretched), Crop covers the screen and cuts what is past its edges (nothing stretched either; black bars inside
