@@ -261,13 +261,13 @@ final class Downloads {
 
     /**
      * The file name without its extension, scene style: the words joined by dots, then the picture height and the app's mark
-     * (Crawlers.2024.1080p.StreamHub). Dots instead of spaces, nothing a file system dislikes.
+     * (Crawlers.2024.1080p.JellyLokal). Dots instead of spaces, nothing a file system dislikes.
      */
     static String fileBase(String name, int height) {
         String base = name == null ? "" : name.replaceAll("['\u2019`]", "").replaceAll("[^\\p{L}\\p{N}]+", ".").replaceAll("^\\.+|\\.+$", "");
         if (base.length() > 110) base = base.substring(0, 110).replaceAll("\\.+$", "");
         if (base.isEmpty()) base = "video";
-        return base + (height > 0 ? "." + height + "p" : "") + ".StreamHub";
+        return base + (height > 0 ? "." + height + "p" : "") + ".JellyLokal";
     }
 
     /** Adds the stream to the list and starts it (or queues it behind the ones running). `headers` is the player's JSON of request headers. */
@@ -1592,7 +1592,7 @@ final class Downloads {
     static String safeName(String name) {
         String s = name == null ? "" : name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "").replaceAll("\\s+", " ").trim().replaceAll("^[.\\s]+|[.\\s]+$", "");
         if (s.length() > 120) s = s.substring(0, 120).trim();
-        return s.isEmpty() ? "StreamHub video" : s;
+        return s.isEmpty() ? "Jelly Lokal video" : s;
     }
 
     /** The file's extension as far as it is known before the download starts (an HLS stream is written as .ts, or .mp4 when it turns out to be fMP4). */
@@ -1601,7 +1601,7 @@ final class Downloads {
         return m.find() ? m.group(1) : dash ? "mp4" : "ts";
     }
 
-    /** Where the file is, for the screen: /storage/emulated/0/Download/StreamHub/Name.ext (the name the system finally gave it). */
+    /** Where the file is, for the screen: /storage/emulated/0/Download/Jelly Lokal/Name.ext (the name the system finally gave it). */
     static String pathOf(Item it) {
         if (it.path.startsWith("/sdcard/")) it.path = root() + it.path.substring(7);   // an older entry: the real name of the same folder
         if (!it.path.isEmpty() || it.out.isEmpty()) return it.path;

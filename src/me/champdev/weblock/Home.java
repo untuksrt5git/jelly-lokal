@@ -437,7 +437,7 @@ public class Home extends Activity {
         }
     }
 
-    /** StreamHub identity panel: a distinct blue-violet welcome area and a direct website action. */
+    /** Jelly Lokal identity panel: a distinct blue-violet welcome area and a direct website action. */
     View homeIdentity() {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -501,7 +501,7 @@ public class Home extends Activity {
         focusable(manageNuvio, dp(12));
         manageNuvio.setOnClickListener(v -> startActivity(new Intent(this, NuvioActivity.class)));
         col.addView(manageNuvio);
-        col.addView(note("Katalog Nuvio terpisah dari StreamHub dan Stremio. Pilih film/serial, cari judul, buka detail, lalu jalankan scraper aktif ke StreamHub Player."));
+        col.addView(note("Katalog Nuvio terpisah dari Jelly Lokal dan Stremio. Pilih film/serial, cari judul, buka detail, lalu jalankan scraper aktif ke Jelly Lokal Player."));
         TextView cloudstream = text("CLOUDSTREAM · REPOSITORY PLUGINS", sp(16, 14), Color.WHITE, true);
         cloudstream.setGravity(Gravity.CENTER);
         cloudstream.setPadding(dp(16), dp(18), dp(16), dp(18));
@@ -642,7 +642,7 @@ public class Home extends Activity {
         col.addView(heading(App.t(R.string.home_continue_watching)));
         List<History.Entry> history = History.list();
         if (history.isEmpty()) {
-            TextView empty = text("Belum ada film atau episode yang dilanjutkan. Putar video dan StreamHub akan menyimpan posisi terakhirnya di sini.",
+            TextView empty = text("Belum ada film atau episode yang dilanjutkan. Putar video dan Jelly Lokal akan menyimpan posisi terakhirnya di sini.",
                 sp(15, 13), MUTED, false);
             empty.setPadding(dp(4), dp(12), dp(4), dp(12));
             col.addView(empty);
@@ -2195,7 +2195,7 @@ public class Home extends Activity {
 
         section(App.t(R.string.home_sites), R.drawable.ic_language);
         secBox.addView(settingRow(R.drawable.ic_add, App.t(R.string.home_add_site), App.t(R.string.home_add_site_help), null, v -> addSiteDialog()));
-        secBox.addView(settingRow(R.drawable.ic_code, "Impor website Cloudstream", "Baca plugins.json, ambil domain dari iconUrl, lalu pilih website yang ingin ditambahkan ke StreamHub.", null, v -> CloudstreamImport.show(this)));
+        secBox.addView(settingRow(R.drawable.ic_code, "Impor website Cloudstream", "Baca plugins.json, ambil domain dari iconUrl, lalu pilih website yang ingin ditambahkan ke Jelly Lokal.", null, v -> CloudstreamImport.show(this)));
         secBox.addView(settingRow(R.drawable.ic_folder, "Kelola website", "Sembunyikan website, atur urutan, dan kendalikan kategori adult.", null, v -> manageWebsites()));
         secBox.addView(settingRow(R.drawable.ic_code, "Backup website ke GitHub", "Sinkronkan daftar website antara HP dan PC melalui repo pribadi.", null, v -> GitHubSync.panel(this)));
         TextView catsValue = new TextView(this);
@@ -2223,12 +2223,12 @@ public class Home extends Activity {
         why.setPadding(u(52, 50), 0, dp(14), dp(8));
         why.setVisibility(secOpen ? View.VISIBLE : View.GONE);
         secBox.addView(why);
-        secBox.addView(settingRow(R.drawable.ic_code, "GitHub Jelly Lokal", "github.com/untuksrt5git/jelly-lokal", null, v -> openLink("https://github.com/untuksrt5git/StreamHub")));
+        secBox.addView(settingRow(R.drawable.ic_code, "GitHub Jelly Lokal", "github.com/untuksrt5git/jelly-lokal", null, v -> openLink("https://github.com/untuksrt5git/jelly-lokal")));
 
         section(App.t(R.string.home_about), R.drawable.ic_info, true);
-        secBox.addView(settingRow(R.drawable.ic_language, App.t(R.string.home_about_site), "github.com/untuksrt5git/StreamHub", null, v -> openLink("https://github.com/untuksrt5git/StreamHub")));
-        secBox.addView(settingRow(R.drawable.ic_code, App.t(R.string.home_about_source), "github.com/untuksrt5git/StreamHub", null, v -> openLink("https://github.com/untuksrt5git/StreamHub")));
-        secBox.addView(settingRow(R.drawable.ic_info, App.t(R.string.home_about_bug), "github.com/untuksrt5git/StreamHub/issues", null, v -> openLink("https://github.com/untuksrt5git/StreamHub/issues")));
+        secBox.addView(settingRow(R.drawable.ic_language, App.t(R.string.home_about_site), "github.com/untuksrt5git/jelly-lokal", null, v -> openLink("https://github.com/untuksrt5git/jelly-lokal")));
+        secBox.addView(settingRow(R.drawable.ic_code, App.t(R.string.home_about_source), "github.com/untuksrt5git/jelly-lokal", null, v -> openLink("https://github.com/untuksrt5git/jelly-lokal")));
+        secBox.addView(settingRow(R.drawable.ic_info, App.t(R.string.home_about_bug), "github.com/untuksrt5git/jelly-lokal/issues", null, v -> openLink("https://github.com/untuksrt5git/jelly-lokal/issues")));
         TextView about = text(App.t(App.tv ? R.string.home_about_tv : R.string.home_about_phone, ver), sp(12, 11), MUTED, false);
         about.setPadding(u(52, 50), dp(6), dp(14), dp(12));
         about.setVisibility(secOpen ? View.VISIBLE : View.GONE);
@@ -3507,7 +3507,7 @@ public class Home extends Activity {
         col.addView(h);
     }
 
-    /** Once, after an update from StreamHub: the new name, and where the sites and channels went. */
+    /** Once, after an update from Jelly Lokal: the new name, and where the sites and channels went. */
     void sourcesNotice() {
         if (!App.prefs.getBoolean("sourcesNotice", false)) return;
         App.prefs.edit().putBoolean("sourcesNotice", false).apply();
@@ -3658,7 +3658,7 @@ public class Home extends Activity {
 
     void addSiteDialog() {
         EditText in = WebActivity.field(this, "https://example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("Tambah website ke StreamHub")
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("Tambah website ke Jelly Lokal")
             .setMessage("Masukkan alamat website. Jelly Lokal akan mengambil metadata, memindai hingga 18 halaman HTML di domain tersebut, lalu menyimpan daftar halaman dan tautan media ke JSON lokal. Situs yang hanya memuat katalog melalui JavaScript atau login mungkin tidak terbaca.")
             .setView(WebActivity.box(this, in))
             .setPositiveButton(App.t(R.string.home_add), null)
@@ -3951,7 +3951,7 @@ public class Home extends Activity {
                 android.util.Log.w("JellyLokalPoster", "Invalid image bounds; mime=" + o.outMimeType
                     + ", bytes=" + f.length() + ", host=" + android.net.Uri.parse(url).getHost());
             } else {
-                android.util.Log.d("StreamHubPoster", "Image bounds=" + o.outWidth + "x" + o.outHeight
+                android.util.Log.d("JellyLokalPoster", "Image bounds=" + o.outWidth + "x" + o.outHeight
                     + ", mime=" + o.outMimeType + ", host=" + android.net.Uri.parse(url).getHost());
             }
             o.inSampleSize = 1;
@@ -3965,7 +3965,7 @@ public class Home extends Activity {
             Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
             if (b != null) b.setDensity(Bitmap.DENSITY_NONE);   // the scaling above was ours, not a screen density
             if (b == null) {
-                android.util.Log.w("StreamHubPoster", "Bitmap decode failed; mime=" + o.outMimeType
+                android.util.Log.w("JellyLokalPoster", "Bitmap decode failed; mime=" + o.outMimeType
                     + ", bounds=" + o.outWidth + "x" + o.outHeight + ", bytes=" + f.length()
                     + ", host=" + android.net.Uri.parse(url).getHost());
                 f.delete();
@@ -3973,7 +3973,7 @@ public class Home extends Activity {
             }
             return b;
         } catch (Exception e) {
-            android.util.Log.w("StreamHubPoster", "Poster fetch failed; host=" + android.net.Uri.parse(url).getHost()
+            android.util.Log.w("JellyLokalPoster", "Poster fetch failed; host=" + android.net.Uri.parse(url).getHost()
                 + ", reason=" + e.getClass().getSimpleName() + ": " + e.getMessage());
             failed.put(url, System.currentTimeMillis());
             return null;
