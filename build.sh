@@ -7,11 +7,13 @@ set -e
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)   # newest build-tools installed
 JAR=$SDK/platforms/android-34/android.jar
-LIBS=$(ls libs/*.jar | tr '\n' ':')
 VERSION_CODE=${VERSION_CODE:-22721}
 VERSION_NAME=${VERSION_NAME:-1.0.0-jellylokal.1}   # CI overrides both from the release tag
 VERSION="--version-code $VERSION_CODE --version-name $VERSION_NAME"
 cd "$(dirname "$0")"
+# Refresh the security-patched Guava runtime before javac and D8.
+./scripts/update-android-deps.sh
+LIBS=$(printf "%s:" libs/*.jar)
 rm -rf build && mkdir -p build/classes
 # Jelly Lokal only needs the Sinhala subtitle font from the shared asset set.
 mkdir -p build/jelly-assets
