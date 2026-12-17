@@ -41,6 +41,18 @@ jobs:
           javac -d build/download-network-test src/me/champdev/weblock/DownloadNetworkPolicy.java test/DownloadNetworkPolicyTest.java
           java -cp build/download-network-test me.champdev.weblock.DownloadNetworkPolicyTest
 
+      - name: Test download queue encryption
+        run: |
+          mkdir -p build/download-queue-crypto-test
+          javac -d build/download-queue-crypto-test src/me/champdev/weblock/DownloadQueueCrypto.java test/DownloadQueueCryptoTest.java
+          java -cp build/download-queue-crypto-test me.champdev.weblock.DownloadQueueCryptoTest
+
+      - name: Test pinned download DNS policy
+        run: |
+          mkdir -p build/pinned-download-dns-test
+          javac -d build/pinned-download-dns-test src/me/champdev/weblock/PinnedDownloadDns.java test/PinnedDownloadDnsTest.java
+          java -cp build/pinned-download-dns-test me.champdev.weblock.PinnedDownloadDnsTest
+
       - name: Test media URL normalization
         run: |
           mkdir -p build/media-url-test
