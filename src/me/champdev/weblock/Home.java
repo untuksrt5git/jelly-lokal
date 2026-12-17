@@ -3865,19 +3865,23 @@ public class Home extends Activity {
         connection.setInstanceFollowRedirects(false);
         connection.setRequestProperty("Accept", "image/*");
         connection.setRequestProperty("X-Emby-Token", token);
-        int status = connection.getResponseCode();
-        long length = connection.getContentLengthLong();
-        if (status < 200 || status >= 300 || length > 8L * 1024 * 1024) {
-            connection.disconnect();
-            throw new IOException(status >= 300 && status < 400
-                ? "Jellyfin image redirect blocked" : status < 200 || status >= 300
-                ? "Jellyfin image HTTP " + status : "Jellyfin image exceeds the 8 MB limit");
-        }
-        return new java.io.FilterInputStream(connection.getInputStream()) {
-            @Override public void close() throws IOException {
-                try { super.close(); } finally { connection.disconnect(); }
+        try {
+            int status = connection.getResponseCode();
+            long length = connection.getContentLengthLong();
+            if (status < 200 || status >= 300 || length > 8L * 1024 * 1024) {
+                throw new IOException(status >= 300 && status < 400
+                    ? "Jellyfin image redirect blocked" : status < 200 || status >= 300
+                    ? "Jellyfin image HTTP " + status : "Jellyfin image exceeds the 8 MB limit");
             }
-        };
+            return new java.io.FilterInputStream(connection.getInputStream()) {
+                @Override public void close() throws IOException {
+                    try { super.close(); } finally { connection.disconnect(); }
+                }
+            };
+        } catch (Exception error) {
+            connection.disconnect();
+            throw error;
+        }
     }
 
     static Bitmap fetch(String url) {
