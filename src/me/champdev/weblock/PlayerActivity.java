@@ -634,17 +634,6 @@ public class PlayerActivity extends Activity {
                 return false;
             }
 
-            @Override public boolean onTouchEvent(MotionEvent ev) {
-                if (gestureDownPrepared && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    // ACTION_DOWN was already passed to swipe() from onInterceptTouchEvent().
-                    return true;
-                }
-                gestureDownPrepared = false;
-                boolean handled = swipe(this, ev);
-                if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL)
-                    gestureIntercepting = false;
-                return handled || super.onTouchEvent(ev);
-            }
         };
         playerRoot = root;
         root.setBackgroundColor(Color.BLACK);
@@ -1062,7 +1051,7 @@ public class PlayerActivity extends Activity {
                 return true; // DOWN was initialized once by onInterceptTouchEvent().
             }
             gestureDownPrepared = false;
-            boolean handled = swipe(v, ev);
+            swipe(v, ev);
             if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL)
                 gestureIntercepting = false;
             return true; // the gesture detector owns video taps; don't fall through to a second root click.
