@@ -1424,6 +1424,7 @@ public final class JellyfinPlayerActivity extends Activity {
     private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 
     @Override protected void onStop() {
+        if (holdingDirection != 0) endHoldPlayback();
         if (player != null && started && !stopped) reportSession("Progress");
         super.onStop();
     }
@@ -1433,6 +1434,7 @@ public final class JellyfinPlayerActivity extends Activity {
         main.removeCallbacks(miniSeekTick);
         main.removeCallbacks(hudTimelineTick);
         main.removeCallbacks(autoHidePlayerTabs);
+        main.removeCallbacks(holdReverseTick);
         if (started || startPending) reportSession("Stopped");
         else reports.shutdown();
         if (player != null) player.clearVideoSurface();
