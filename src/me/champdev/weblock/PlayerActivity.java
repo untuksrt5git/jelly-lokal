@@ -1443,7 +1443,7 @@ public class PlayerActivity extends Activity {
         epLine.setText(String.join("  \u00B7  ", info));
         epLine.setVisibility(info.isEmpty() ? View.GONE : View.VISIBLE);
         ((ImageView) chipRotate.getChildAt(0)).setImageResource(landscape() ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
-        show(chipRotate, !App.tv, App.t(landscape() ? R.string.player_portrait : R.string.player_full_screen));
+        show(chipRotate, !App.tv || getIntent().hasExtra("jellyfinItemId"), App.t(landscape() ? R.string.player_portrait : R.string.player_full_screen));
         fitChips();
     }
 
