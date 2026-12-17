@@ -98,7 +98,10 @@ public class PlayerActivity extends Activity {
     LinearLayout speedQuickRail;
     final float[] QUICK_SPEEDS = {1f, 1.5f, 2f, 3f};
     boolean fullscreenMode;
-    ImageView fullscreenTop;
+    ImageView fullscreenTop, zoomTop;
+    android.view.ScaleGestureDetector pinchDetector;
+    boolean pinching;
+    float pinchScale = 1f;
     final List<LinearLayout> chips = new ArrayList<>();
     LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipAudio, chipSubs, chipDownload, chipMore;
     Catalog.Title seriesInfo;   // the series playing, with its episodes (for Episodes and Next)
@@ -712,6 +715,11 @@ public class PlayerActivity extends Activity {
             top.addView(house);
         }
         if (!App.tv) {
+            zoomTop = circle(R.drawable.ic_p_zoom, 40, this::zoomToDeviceFullscreen);
+            zoomTop.setContentDescription(App.t(R.string.player_zoom_fill));
+            LinearLayout.LayoutParams zoomLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+            zoomLp.leftMargin = dp(6);
+            top.addView(zoomTop, zoomLp);
             fullscreenTop = circle(R.drawable.ic_p_fullscreen, 40, this::toggleFullscreen);
             fullscreenTop.setContentDescription(App.t(R.string.player_full_screen));
             LinearLayout.LayoutParams fullLp = new LinearLayout.LayoutParams(dp(40), dp(40));
@@ -1063,6 +1071,34 @@ public class PlayerActivity extends Activity {
     }
 
     boolean swipe(View v, MotionEvent ev) {
+        if (pinchDetector == null) pinchDetector = new android.view.ScaleGestureDetector(this, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScaleBegin(android.view.ScaleGestureDetector detector) {
+                pinching = true;
+                swipeKind = -1;
+                centerScrubbing = false;
+                dragging = false;
+                return !App.tv;
+            }
+            @Override public boolean onScale(android.view.ScaleGestureDetector detector) {
+                pinchScale = Math.max(1f, Math.min(2.5f, pinchScale * detector.getScaleFactor()));
+                fit();
+                notice.setText(String.format(Locale.US, "%.1fx", pinchScale));
+                notice.setVisibility(View.VISIBLE);
+                return true;
+            }
+            @Override public void onScaleEnd(android.view.ScaleGestureDetector detector) {
+                pinching = false;
+                App.main.postDelayed(() -> { if (!pinching && notice != null) notice.setVisibility(View.GONE); }, 650);
+            }
+        });
+        boolean scaling = pinchDetector.onTouchEvent(ev);
+        if (pinching || scaling || ev.getPointerCount() > 1) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                pinching = false;
+                swipeKind = 0;
+            }
+            return true;
+        }
         if (taps == null) taps = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
 
@@ -2203,7 +2239,11 @@ public class PlayerActivity extends Activity {
             vh = Math.round(w / r);
             if (vh > h) { vh = h; vw = Math.round(h * r); }
         }
-        if (zoom != 0) {
+        if (pinchScale > 1.001f) {
+            vw = Math.round(vw * pinchScale);
+            vh = Math.round(vh * pinchScale);
+        }
+        if (zoom != 0 || pinchScale > 1.001f) {
             // A SurfaceView bigger than the screen is squeezed back into it by some TVs (on a TCL, Crop looked just like Stretch): what reaches
             // past the edges is drawn on a TextureView, which is cut at the screen like any view, scaled about its middle
             useTexture(true);
@@ -2271,7 +2311,18 @@ public class PlayerActivity extends Activity {
         return Math.min(0.3f, Math.min(a, z) == 0 ? 0 : Math.min(a, z) / (float) n + 0.004f);   // a hair more, so no sliver of the bar is left
     }
 
+    void zoomToDeviceFullscreen() {
+        zoom = 1;       // Crop the picture to cover the device display without stretching it.
+        pinchScale = 1f;
+        App.main.removeCallbacks(barLoop);
+        App.main.post(barLoop);
+        fit();
+        say(App.t(R.string.player_zoom_say, App.t(R.string.player_zoom_fill)));
+        refreshChips();
+    }
+
     void cycleZoom() {
+        pinchScale = 1f;
         zoom = (zoom + 1) % ZOOMS.length;
         if (zoom != 0) { App.main.removeCallbacks(barLoop); App.main.post(barLoop); }   // it stops by itself once Fit is back
         fit();
