@@ -11,6 +11,7 @@
     <string name="home_favorites_heart">"♥  Favorites"</string>
     <string name="home_clear_all_favorites">Clear all favorites</string>
     <string name="home_my_list">My list</string>
+    <string name="home_jellyfin_random_movies">Random movies · Jellyfin</string>
     <string name="home_new">New</string>
     <string name="home_popular">Popular</string>
     <string name="home_more">More</string>
