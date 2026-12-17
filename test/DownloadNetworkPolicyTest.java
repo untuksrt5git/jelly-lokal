@@ -26,6 +26,8 @@ public final class DownloadNetworkPolicyTest {
     }
 
     public static void main(String[] args) throws Exception {
+        blocked("public IPv4 cleartext HTTP", "http://8.8.8.8/");
+        blocked("public hostname cleartext HTTP", "http://example.com/");
         blocked("IPv4 loopback", "http://127.0.0.1/");
         blocked("IPv4 shortened loopback notation", "http://127.1/");
         blocked("IPv4 integer loopback notation", "http://2130706433/");
