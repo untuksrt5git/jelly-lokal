@@ -1170,52 +1170,13 @@ public class PlayerActivity extends Activity {
                 downX = ev.getX();
                 downY = ev.getY();
                 swipeKind = 0;
-                centerScrubbing = false;
                 return false;
             case MotionEvent.ACTION_MOVE: {
-                if (centerScrubbing) {
-                    if (player == null || player.isCurrentMediaItemLive()) return true;
-                    long duration = player.getDuration();
-                    if (duration <= 0 || duration == C.TIME_UNSET) return true;
-                    float dx = ev.getX() - downX;
-                    long delta = Math.round(duration * dx / (v.getWidth() * 1.5f));
-                    centerScrubTarget = Math.max(0, Math.min(duration, centerScrubStart + delta));
-                    pending = centerScrubTarget;
-                    miniSeek.setProgress((int) (pending * 1000L / duration));
-                    if (seek != null) seek.setProgress((int) pending);
-                    time.setText(clock(pending));
-                    scrubLabel.setText((delta >= 0 ? "+" : "−") + clock(Math.abs(delta)) + "   " + clock(pending) + " / " + clock(duration));
-                    scrubLabel.bringToFront();
-                    scrubHud.setVisibility(View.VISIBLE);
-                    return true;
-                }
                 if (swipeKind < 0) return false;
                 float dx = ev.getX() - downX, dy = ev.getY() - downY;
                 if (swipeKind == 0) {
                     float slop = dp(14);
-                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
-                        if (!App.tv && player != null && !player.isCurrentMediaItemLive()
-                            && Math.abs(dy) < slop && downX > v.getWidth() * 0.22f && downX < v.getWidth() * 0.78f
-                            && downY > v.getHeight() * 0.22f && downY < v.getHeight() * 0.78f) {
-                            long duration = player.getDuration();
-                            if (duration > 0 && duration != C.TIME_UNSET) {
-                                centerScrubbing = true;
-                                centerScrubStart = player.getCurrentPosition();
-                                centerScrubTarget = centerScrubStart;
-                                dragging = true;
-                                pending = centerScrubStart;
-                                scrubHud.setVisibility(View.VISIBLE);
-                                scrubLabel.setText("±00:00   " + clock(centerScrubStart) + " / " + clock(duration));
-                                scrubLabel.bringToFront();
-                                MotionEvent c = MotionEvent.obtain(ev);
-                                c.setAction(MotionEvent.ACTION_CANCEL);
-                                v.onTouchEvent(c);
-                                c.recycle();
-                                return true;
-                            }
-                        }
-                        swipeKind = -1; return false;
-                    }
+                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) { swipeKind = -1; return false; }
                     if (Math.abs(dy) < slop) return false;
                     if (!swipeOn() || downX < dp(28) || downX > v.getWidth() - dp(28)) { swipeKind = -1; return false; }   // off in Settings, or the screen's edge (the system's back swipe)
                     swipeKind = downX < v.getWidth() / 2f ? 1 : 2;
@@ -1247,14 +1208,6 @@ public class PlayerActivity extends Activity {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
-                if (centerScrubbing) {
-                    centerScrubbing = false;
-                    dragging = false;
-                    commitSeek();
-                    miniSeek.bringToFront();
-                    if (!App.tv) App.main.postDelayed(() -> { if (!dragging && scrubHud != null) scrubHud.setVisibility(View.GONE); }, 1800);
-                    return true;
-                }
                 boolean was = swipeKind > 0;
                 swipeKind = 0;
                 if (was) App.main.postDelayed(() -> gesture.setVisibility(View.GONE), 600);
