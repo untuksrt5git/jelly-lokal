@@ -1506,6 +1506,9 @@ public class PlayerActivity extends Activity {
 
     // The stream's own requests go through WARP like the page's did (and straight out for LAN or a site on the bypass list)
     void routeThroughWarp() {
+        // Jellyfin uses its dedicated same-Wi-Fi transport; do not install or depend
+        // on StreamHub's global WARP proxy for this playback session.
+        if (getIntent().hasExtra("jellyfinItemId")) return;
         previousProxy = ProxySelector.getDefault();
         final String jellyfinHost;
         if (getIntent().hasExtra("jellyfinItemId")) {
@@ -4117,7 +4120,11 @@ public class PlayerActivity extends Activity {
         try { unregisterReceiver(pipToggle); } catch (IllegalArgumentException ignored) { }
         if (current == this) current = null;
         scrobble("stop");
-        if (getIntent().hasExtra("jellyfinItemId")) reportJellyfin("Stopped");
+        if (getIntent().hasExtra("jellyfinItemId")) {
+            reportJellyfin("Stopped");
+            // Let queued Playing/Progress/Stopped reports finish, then release the worker.
+            jellyfinReportQueue.shutdown();
+        }
         if (getIntent().hasExtra("mime")) Iptv.saveHealth();
         App.main.removeCallbacks(tick);
         App.main.removeCallbacks(debugTick);
