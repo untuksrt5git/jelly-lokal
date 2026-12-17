@@ -19,6 +19,7 @@ public class App extends Application {
     static final Handler main = new Handler(Looper.getMainLooper());
     static final ExecutorService io = Executors.newFixedThreadPool(4);
     static boolean tv;
+    static boolean jellyfinOnly;
     static String flavor = "";   // "tv" or "android": which APK this is (updates fetch the same one)
 
     /** UI text in the phone's or TV's language (res/values-xx/strings_*.xml, English otherwise), with format arguments. */
@@ -53,10 +54,11 @@ public class App extends Application {
     @Override public void onCreate() {
         super.onCreate();
         app = this;
+        jellyfinOnly = "id.untuksrt5git.jellylokal".equals(getPackageName());
         prefs = getSharedPreferences("fmhyplay", MODE_PRIVATE);   // the name from before the rename: changing it would wipe everyone's settings
-        Update.schedule(this, false);   // the hourly check, with the app closed too
+        if (!jellyfinOnly) Update.schedule(this, false);   // StreamHub updater is not part of Jelly Lokal
         // A new version may read things the kept brand file (6 hours) does not have yet: after an update it is fetched again
-        try {
+        if (!jellyfinOnly) try {
             long updated = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
             if (prefs.getLong("brandsFor", 0) != updated) {
                 Catalog.file(Catalog.COLLECTIONS).delete();
@@ -71,21 +73,22 @@ public class App extends Application {
         tv = !flavor.equals("android") && looksLikeTv;
 
         // WebLock kept one locked URL; carry it over as a favorite
-        String old = getSharedPreferences("weblock", MODE_PRIVATE).getString("url", null);
+        String old = jellyfinOnly ? null : getSharedPreferences("weblock", MODE_PRIVATE).getString("url", null);
         if (old != null && !prefs.getBoolean("migrated", false)) {
             Sites.addCustom(old);
             prefs.edit().putBoolean("migrated", true).apply();
         }
 
         // v2.1 makes the cursor the default way to browse a site: switch it on once for people updating from 2.0
-        if (!prefs.getBoolean("cursorDefault21", false)) prefs.edit().putBoolean("pointer", true).putBoolean("cursorDefault21", true).apply();
-
-        if (prefs.getBoolean("warp", true)) Warp.start();
-        io.execute(AdBlock::load);
+        if (!jellyfinOnly) {
+            if (!prefs.getBoolean("cursorDefault21", false)) prefs.edit().putBoolean("pointer", true).putBoolean("cursorDefault21", true).apply();
+            if (prefs.getBoolean("warp", true)) Warp.start();
+            io.execute(AdBlock::load);
+        }
         // LAN casting and discovery are disabled by policy; do not initialize either path.
 
         // No screen of ours visible for 2 minutes: stop WARP (no keepalive traffic in the background), restart on return
-        registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
+        if (!jellyfinOnly) registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             int visible;
             final Runnable idleStop = new Runnable() {
                 @Override public void run() {
