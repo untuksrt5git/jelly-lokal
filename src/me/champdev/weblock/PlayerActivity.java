@@ -880,7 +880,6 @@ public class PlayerActivity extends Activity {
 
     float downX, downY, startLevel;
     long seekStartMs, seekTargetMs;
-    long seekHudSuppressUntil;
     boolean scrubbing;
     boolean tapMoved;
     long movedGestureDownTime = -1L;
@@ -1019,7 +1018,6 @@ public class PlayerActivity extends Activity {
                         seekStartMs = player.getCurrentPosition();
                         seekTargetMs = seekStartMs;
                         scrubbing = true;
-                        seekHudSuppressUntil = android.os.SystemClock.elapsedRealtime() + 3500L;
                         MotionEvent c = MotionEvent.obtain(ev);
                         c.setAction(MotionEvent.ACTION_CANCEL);
                         v.onTouchEvent(c);
@@ -1082,7 +1080,6 @@ public class PlayerActivity extends Activity {
                     scrubbing = false;
                     // ExoPlayer may report isPlaying=false while the seek buffers; do not let that
                     // transient state reveal the full HUD after this horizontal gesture.
-                    seekHudSuppressUntil = android.os.SystemClock.elapsedRealtime() + 3500L;
                     if (!cancelled && player != null) {
                         player.seekTo(seekTargetMs);
                         pending = -1;
@@ -1773,10 +1770,10 @@ public class PlayerActivity extends Activity {
                     // Keep the HUD hidden for the whole buffering state, not just a fixed
                     // timeout; a genuine pause in READY/ENDED state still reveals controls.
                     boolean buffering = player != null && player.getPlaybackState() == Player.STATE_BUFFERING;
-                    if (!scrubbing && !buffering
-                            && android.os.SystemClock.elapsedRealtime() >= seekHudSuppressUntil) {
-                        showControls();
-                    }
+                    // Buffering pauses rendering, not user intent. Only suppress the HUD
+                    // while ExoPlayer is actually buffering; a real pause in READY/ENDED
+                    // must reveal controls immediately, including right after a seek.
+                    if (!scrubbing && !buffering) showControls();
                 }
             }
 
