@@ -878,7 +878,9 @@ public class PlayerActivity extends Activity {
     // ---- swipe: up/down on the left half = brightness, on the right half = volume ----
 
     float downX, downY, startLevel;
-    int swipeKind;   // 0 undecided, 1 brightness, 2 volume, -1 not a vertical swipe
+    long seekStartMs, seekTargetMs;
+    boolean scrubbing;
+    int swipeKind;   // 0 undecided, 1 brightness, 2 volume, 3 horizontal seek, -1 not a vertical swipe
     /** Settings, Player: swiping up and down on the picture changes the brightness (left half) and the volume (right half). On unless turned off. */
     static boolean swipeOn() {
         return App.prefs.getBoolean("swipeControls", true);
@@ -968,22 +970,52 @@ public class PlayerActivity extends Activity {
                 downX = ev.getX();
                 downY = ev.getY();
                 swipeKind = 0;
+                scrubbing = false;
                 return false;
             case MotionEvent.ACTION_MOVE: {
                 if (swipeKind < 0) return false;
                 float dx = ev.getX() - downX, dy = ev.getY() - downY;
                 if (swipeKind == 0) {
-                    float slop = dp(14);
-                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) { swipeKind = -1; return false; }
-                    if (Math.abs(dy) < slop) return false;
-                    if (!swipeOn() || downX < dp(28) || downX > v.getWidth() - dp(28)) { swipeKind = -1; return false; }   // off in Settings, or the screen's edge (the system's back swipe)
-                    swipeKind = downX < v.getWidth() / 2f ? 1 : 2;
-                    startLevel = swipeKind == 1 ? brightnessNow() : volumeNow();
-                    MotionEvent c = MotionEvent.obtain(ev);   // the view saw a press: end it so it does not count as a tap
-                    c.setAction(MotionEvent.ACTION_CANCEL);
-                    v.onTouchEvent(c);
-                    c.recycle();
+                    float slop = Math.max(dp(14), android.view.ViewConfiguration.get(this).getScaledTouchSlop());
+                    if (Math.abs(dx) <= slop && Math.abs(dy) <= slop) return false;
+                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
+                        if (downX < dp(28) || downX > v.getWidth() - dp(28)
+                            || player == null || player.isCurrentMediaItemLive()
+                            || player.getDuration() <= 0 || player.getDuration() == C.TIME_UNSET) {
+                            swipeKind = -1;
+                            return false;
+                        }
+                        swipeKind = 3;
+                        seekStartMs = player.getCurrentPosition();
+                        seekTargetMs = seekStartMs;
+                        scrubbing = true;
+                        MotionEvent c = MotionEvent.obtain(ev);
+                        c.setAction(MotionEvent.ACTION_CANCEL);
+                        v.onTouchEvent(c);
+                        c.recycle();
+                    } else {
+                        if (Math.abs(dy) <= slop) return false;
+                        if (!swipeOn() || downX < dp(28) || downX > v.getWidth() - dp(28)) {
+                            swipeKind = -1;
+                            return false;
+                        }
+                        swipeKind = downX < v.getWidth() / 2f ? 1 : 2;
+                        startLevel = swipeKind == 1 ? brightnessNow() : volumeNow();
+                        MotionEvent c = MotionEvent.obtain(ev);
+                        c.setAction(MotionEvent.ACTION_CANCEL);
+                        v.onTouchEvent(c);
+                        c.recycle();
+                    }
                 }
+                if (swipeKind == 3) {
+                    long duration = player.getDuration();
+                    long span = Math.min(duration, 120000L);
+                    long delta = Math.round((dx / (float) Math.max(1, v.getWidth())) * span);
+                    seekTargetMs = Math.max(0L, Math.min(duration, seekStartMs + delta));
+                    update();
+                    return true;
+                }
+                if (swipeKind != 1 && swipeKind != 2) return false;
                 float level = Math.max(swipeKind == 1 ? 0.02f : 0f, Math.min(1f, startLevel - dy / (v.getHeight() * 0.7f)));
                 if (swipeKind == 1) {
                     WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -1006,8 +1038,20 @@ public class PlayerActivity extends Activity {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
-                boolean was = swipeKind > 0;
+                int finishedKind = swipeKind;
+                boolean cancelled = ev.getActionMasked() == MotionEvent.ACTION_CANCEL;
                 swipeKind = 0;
+                if (finishedKind == 3) {
+                    scrubbing = false;
+                    if (!cancelled && player != null) {
+                        player.seekTo(seekTargetMs);
+                        pending = -1;
+                        update();
+                        App.main.postDelayed(() -> { if (player != null) savePosition(); }, 400);
+                    } else update();
+                    return true;
+                }
+                boolean was = finishedKind == 1 || finishedKind == 2;
                 if (was) App.main.postDelayed(() -> gesture.setVisibility(View.GONE), 600);
                 return was;
             }
@@ -2192,9 +2236,10 @@ public class PlayerActivity extends Activity {
         fwd.setVisibility(live ? View.GONE : View.VISIBLE);
         if (!live && !dragging) {
             seek.setMax((int) dur);
-            seek.setProgress((int) pos);
+            seek.setProgress((int) (scrubbing ? seekTargetMs : pos));
             seek.setSecondaryProgress((int) player.getBufferedPosition());
         }
+        if (scrubbing) time.setText(clock(seekTargetMs));
         if (live) {   // a red dot before the word
             android.text.SpannableString on = new android.text.SpannableString("\u25CF  " + App.t(R.string.player_live));
             on.setSpan(new android.text.style.ForegroundColorSpan(Home.ACCENT), 0, 1, 0);
