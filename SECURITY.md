@@ -57,3 +57,6 @@ The `security/download-queue-encryption-dns` follow-up branch adds:
 - A pinned DNS transport for downloads: the app resolves and validates every hostname (including each redirect destination), then supplies only that exact vetted address list to OkHttp's custom DNS resolver for the socket connection. The original HTTPS hostname remains in the request URL, so TLS SNI and certificate hostname verification are retained. Redirects remain manual and HTTPS-only.
 
 This follow-up is validated separately from Build #305. Its PR-validation artifact, if produced, uses temporary CI signing and must not be installed as an update. The production release signing key remains unchanged.
+
+
+The OkHttp 5.5.1 and Okio 3.18.1 runtime JARs are verified against fixed SHA-256 digests in `scripts/update-android-deps.sh`; Kotlin stdlib 2.1.21 is likewise pinned to JetBrains' published verification-metadata digest.
