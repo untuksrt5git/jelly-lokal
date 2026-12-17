@@ -2211,7 +2211,6 @@ public class PlayerActivity extends Activity {
                 : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
         }
         applyFullscreenSystemUi();
-        syncFullscreenButton();
         showControls();
     }
 
@@ -2254,7 +2253,6 @@ public class PlayerActivity extends Activity {
             // Keep fullscreen state tied to the actual device orientation, just as
             // the shared player keeps its immersive root flags stable across rotation.
             fullscreenMode = !App.tv && landscape();
-            syncFullscreenButton();
             refreshChips();
             // Do not re-apply decor-only system UI flags here: buildUi owns the
             // root immersive flags, and mixing two flag owners can hide the HUD.
