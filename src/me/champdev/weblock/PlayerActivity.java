@@ -100,7 +100,6 @@ public class PlayerActivity extends Activity {
     LinearLayout chipRow;
     HorizontalScrollView chipScroll;
     boolean fullscreenMode;
-    ImageView fullscreenTop, zoomTop;
     android.view.ScaleGestureDetector pinchDetector;
     boolean pinching;
     float pinchScale = 1f;
@@ -813,20 +812,6 @@ public class PlayerActivity extends Activity {
             house.setContentDescription(App.t(R.string.player_home));
             top.addView(house);
         }
-        if (!App.tv) {
-            // Keep the shared StreamHub player controls available for Jellyfin too.
-            // Zoom only changes video scaling; it does not change orientation.
-            zoomTop = circle(R.drawable.ic_p_zoom, 40, this::cycleZoom);
-            zoomTop.setContentDescription(App.t(ZOOMS[zoom]));
-            LinearLayout.LayoutParams zoomLp = new LinearLayout.LayoutParams(dp(40), dp(40));
-            zoomLp.leftMargin = dp(6);
-            top.addView(zoomTop, zoomLp);
-            fullscreenTop = circle(R.drawable.ic_p_fullscreen, 40, this::toggleFullscreen);
-            fullscreenTop.setContentDescription(App.t(R.string.player_full_screen));
-            LinearLayout.LayoutParams fullLp = new LinearLayout.LayoutParams(dp(40), dp(40));
-            fullLp.leftMargin = dp(6);
-            top.addView(fullscreenTop, fullLp);
-        }
         overlay.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
         // -10  PLAY  +10
@@ -1530,7 +1515,6 @@ public class PlayerActivity extends Activity {
         epLine.setVisibility(info.isEmpty() ? View.GONE : View.VISIBLE);
         ((ImageView) chipRotate.getChildAt(0)).setImageResource(fullscreenMode ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
         show(chipRotate, App.tv && getIntent().hasExtra("jellyfinItemId"), App.t(fullscreenMode ? R.string.player_portrait : R.string.player_full_screen));
-        syncFullscreenButton();
         fitChips();
     }
 
@@ -2231,12 +2215,6 @@ public class PlayerActivity extends Activity {
         showControls();
     }
 
-    void syncFullscreenButton() {
-        if (fullscreenTop == null) return;
-        fullscreenTop.setImageResource(fullscreenMode ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
-        fullscreenTop.setContentDescription(App.t(fullscreenMode ? R.string.player_portrait : R.string.player_full_screen));
-    }
-
     void applyFullscreenSystemUi() {
         final int flags = View.SYSTEM_UI_FLAG_FULLSCREEN
             | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -2409,7 +2387,6 @@ public class PlayerActivity extends Activity {
         App.main.removeCallbacks(barLoop);
         if (zoom != 0) App.main.post(barLoop);
         fit();
-        if (zoomTop != null) zoomTop.setContentDescription(App.t(ZOOMS[zoom]));
         say(App.t(R.string.player_zoom_say, App.t(ZOOMS[zoom])));
         refreshChips();
     }
@@ -3192,6 +3169,11 @@ public class PlayerActivity extends Activity {
         labels.add(App.t(R.string.player_zoom_now, App.t(ZOOMS[zoom])));
         acts.add(this::cycleZoom);
         icons.add(R.drawable.ic_p_zoom);
+        if (!App.tv) {
+            labels.add(App.t(fullscreenMode ? R.string.player_portrait : R.string.player_full_screen));
+            acts.add(this::toggleFullscreen);
+            icons.add(fullscreenMode ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
+        }
         labels.add(App.t(R.string.player_debug_now, App.t(debugOn ? R.string.player_on : R.string.player_off)));
         acts.add(() -> setDebug(!debugOn));
         icons.add(R.drawable.ic_info);
