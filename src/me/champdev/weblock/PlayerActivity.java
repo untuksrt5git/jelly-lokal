@@ -267,7 +267,7 @@ public class PlayerActivity extends Activity {
     /** Fetch recommendations from the connected Jellyfin server only; never consult StreamHub Catalog here. */
     void jellyfinMoreShelf() {
         final String host = getIntent().getStringExtra("jellyfinServer");
-        final String auth = getIntent().getStringExtra("jellyfinToken");
+        final String auth = SecretStore.get(this, "jellyfin_token");
         final String user = getIntent().getStringExtra("jellyfinUserId");
         final String currentId = getIntent().getStringExtra("jellyfinItemId");
         if (host == null || auth == null || user == null || host.isEmpty() || auth.isEmpty() || user.isEmpty()) {
@@ -397,8 +397,7 @@ public class PlayerActivity extends Activity {
                 runOnUiThread(() -> {
                     Intent next = PlayerActivity.open(this, readyUrl, "", Collections.singletonMap("X-Emby-Token", auth), new ArrayList<>(), itemTitle);
                     next.putExtra("jellyfinServer", host);
-                    next.putExtra("jellyfinToken", auth);
-                    next.putExtra("jellyfinUserId", user);
+                            next.putExtra("jellyfinUserId", user);
                     next.putExtra("jellyfinItemId", itemId);
                     next.putExtra("jellyfinMediaSourceId", readySourceId);
                     next.putExtra("jellyfinPlaySessionId", playback.optString("PlaySessionId"));
@@ -1657,7 +1656,7 @@ public class PlayerActivity extends Activity {
         }
         final boolean jellyfinPlayback = getIntent().hasExtra("jellyfinItemId");
         final String guardedJellyfinServer = getIntent().getStringExtra("jellyfinServer");
-        final String guardedJellyfinToken = getIntent().getStringExtra("jellyfinToken");
+        final String guardedJellyfinToken = SecretStore.get(this, "jellyfin_token");
         // Do not put Jellyfin credentials in a reusable HTTP header: Media3's internal
         // redirect handling can reuse custom headers on a different host. Add the token
         // as a query parameter only after the resolver has verified the configured host.
