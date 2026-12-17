@@ -2432,7 +2432,7 @@ public class PlayerActivity extends Activity {
     void showControls() {
         if (inPip) return;
         controls.setVisibility(View.VISIBLE);
-        hideAt = System.currentTimeMillis() + (inRow() ? 12000 : fullscreenMode ? 10000 : 3500);
+        hideAt = System.currentTimeMillis() + (inRow() ? 8000 : 3500);
         refreshChips();
         update();
     }
@@ -2474,6 +2474,33 @@ public class PlayerActivity extends Activity {
     static String clock(long ms) {
         long s = Math.max(0, ms) / 1000;
         return s >= 3600 ? String.format(Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String.format(Locale.US, "%d:%02d", s / 60, s % 60);
+    }
+
+    // Immersive mode can consume the first tap while Android reveals transient system bars.
+    // Detect a real tap at Activity level as a fallback so the player HUD can always be
+    // brought back without relying solely on the root view's click dispatch.
+    private float hudTapX, hudTapY;
+    private boolean hudTapCandidate;
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (!inPip && controls != null && controls.getVisibility() != View.VISIBLE) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                hudTapX = event.getX();
+                hudTapY = event.getY();
+                hudTapCandidate = true;
+            } else if (action == MotionEvent.ACTION_MOVE && hudTapCandidate) {
+                float slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+                if (Math.abs(event.getX() - hudTapX) > slop || Math.abs(event.getY() - hudTapY) > slop)
+                    hudTapCandidate = false;
+            } else if (action == MotionEvent.ACTION_CANCEL) {
+                hudTapCandidate = false;
+            } else if (action == MotionEvent.ACTION_UP && hudTapCandidate) {
+                hudTapCandidate = false;
+                showControls();
+            }
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
