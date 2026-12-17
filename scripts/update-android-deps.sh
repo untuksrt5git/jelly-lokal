@@ -33,7 +33,7 @@ case "$GUAVA_SHA" in
   *[!0-9a-fA-F]*|'') echo "Invalid Guava SHA-1 metadata" >&2; exit 1 ;;
 esac
 test "${#GUAVA_SHA}" -eq 40
-printf '%s  %s\\n' "$GUAVA_SHA" "$TMP/$GUAVA" | sha1sum --check --status
+printf '%s  %s\n' "$GUAVA_SHA" "$TMP/$GUAVA" | sha1sum --check --status
 
 # Independently pin failureaccess to its published SHA-256.
 printf '%s  %s\n' \
