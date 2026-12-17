@@ -69,6 +69,7 @@ public class PlayerActivity extends Activity {
     static final Map<String, Long> resume = new HashMap<>();
     // A server/quality switch happens on the page and starts a new stream: keep the position across it
     static long carryMs, carryAt;
+    static PlayerActivity current;   // active player, observed by legacy page callbacks
     static final int REQ_SUBTITLE = 8;
     static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.25f, 2.5f, 2.75f, 3f};
     static final float[] QUICK_SPEEDS = {1f, 1.5f, 2f, 3f};
@@ -173,6 +174,7 @@ public class PlayerActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        current = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         String url = getIntent().getStringExtra("url");
         if (url == null) { finish(); return; }
@@ -3968,6 +3970,7 @@ public class PlayerActivity extends Activity {
 
     @Override protected void onDestroy() {
         try { unregisterReceiver(pipToggle); } catch (IllegalArgumentException ignored) { }
+        if (current == this) current = null;
         if (getIntent().hasExtra("jellyfinItemId")) {
             reportJellyfin("Stopped");
             // Let queued Playing/Progress/Stopped reports finish, then release the worker.
