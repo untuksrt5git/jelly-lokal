@@ -2352,7 +2352,16 @@ public class PlayerActivity extends Activity {
         return Math.min(0.3f, Math.min(a, z) == 0 ? 0 : Math.min(a, z) / (float) n + 0.004f);   // a hair more, so no sliver of the bar is left
     }
 
+    // A zoom button is a completed click, never a continuation of a video gesture.
+    // Clear only gesture-mode flags; do not touch miniSeek's independent drag state.
+    void resetVideoGestureStateForZoom() {
+        swipeKind = 0;
+        centerScrubbing = false;
+        pinching = false;
+    }
+
     void zoomToDeviceFullscreen() {
+        resetVideoGestureStateForZoom();
         zoom = 1;       // Crop the picture to cover the device display without stretching it.
         pinchScale = 1f;
         // Do not start periodic frame readback when entering Crop. TextureView frame
@@ -2366,6 +2375,7 @@ public class PlayerActivity extends Activity {
     void cycleZoom() {
         // The phone's top Zoom button and the More menu use the same three-state
         // cycle: Fit -> Crop -> Stretch -> Fit. Never force Crop on every press.
+        resetVideoGestureStateForZoom();
         pinchScale = 1f;
         zoom = (zoom + 1) % ZOOMS.length;
         App.main.removeCallbacks(barLoop);
