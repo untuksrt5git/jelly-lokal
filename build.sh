@@ -78,3 +78,11 @@ fi
 rm -f JellyLokal\**.apk
 pack tv AndroidManifest.xml  JellyLokal-TV-v$VERSION_NAME.apk
 pack android build/AndroidManifest-android.xml JellyLokal-Android-v$VERSION_NAME.apk
+# A single clearly named package contains both device variants and their SHA-256 manifest.
+TV_APK="JellyLokal-TV-v$VERSION_NAME.apk"
+ANDROID_APK="JellyLokal-Android-v$VERSION_NAME.apk"
+ZIP_NAME="Jelly-Lokal-v$VERSION_NAME.zip"
+SUM_NAME="Jelly-Lokal-v$VERSION_NAME-SHA256SUMS.txt"
+sha256sum "$TV_APK" "$ANDROID_APK" > "$SUM_NAME"
+zip -q "$ZIP_NAME" "$TV_APK" "$ANDROID_APK" "$SUM_NAME"
+echo "packaged $(pwd)/$ZIP_NAME"
