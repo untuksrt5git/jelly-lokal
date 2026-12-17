@@ -81,16 +81,17 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
         run: |
           set -eu
-          if [ -n "$KEYSTORE_B64" ]; then
-            umask 077
-            printf '%s' "$KEYSTORE_B64" | base64 --decode > release.jks
-            printf '%s' "$KEYSTORE_PASS" > release.pass
-            test -s release.jks
-            test -s release.pass
-            echo "Stable release signing key loaded."
-          else
-            echo "::warning::KEYSTORE_B64 is not configured. A temporary signing key will be generated; uninstall the existing Jelly Lokal app before installing this APK. Uninstalling removes app-private data."
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ]; then
+            echo "::error::Both KEYSTORE_B64 and KEYSTORE_PASS are required for trusted main builds. Refusing to generate a temporary release key."
+            exit 1
           fi
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > release.jks
+          printf '%s' "$KEYSTORE_PASS" > release.pass
+          test -s release.jks
+          test -s release.pass
+          keytool -list -keystore release.jks -storepass "$KEYSTORE_PASS" -alias weblock > /dev/null
+          echo "Stable release signing key loaded; alias weblock verified."
 
       - name: Build
         run: ./build.sh
