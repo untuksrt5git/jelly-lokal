@@ -32,6 +32,7 @@ final class PinnedDownloadDns {
 
     private static String normalize(String value) {
         String host = value.toLowerCase(java.util.Locale.ROOT);
+        if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
         while (host.endsWith(".")) host = host.substring(0, host.length() - 1);
         return host;
     }
