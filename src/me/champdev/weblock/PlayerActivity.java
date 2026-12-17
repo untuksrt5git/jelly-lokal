@@ -2273,9 +2273,11 @@ public class PlayerActivity extends Activity {
             if (zoom == 0 || isFinishing()) return;
             App.main.postDelayed(this, 2000);
             if (player == null || !player.isPlaying()) return;
-            if (onTexture) {   // the frame as the decoder gave it (the view's scaling is not in it)
-                android.graphics.Bitmap b = texture.isAvailable() ? texture.getBitmap(160, 90) : null;
-                if (b != null) bars(b);
+            if (onTexture) {
+                // TextureView.getBitmap() can synchronously read back the decoder's GPU buffer
+                // on the UI thread. Some devices stall the entire player while zoomed.
+                // Keep the TextureView path free of frame readbacks; use the cheap PixelCopy
+                // path only while SurfaceView is active.
                 return;
             }
             if (surface.getWidth() == 0 || !surface.getHolder().getSurface().isValid()) return;
@@ -2313,8 +2315,9 @@ public class PlayerActivity extends Activity {
     void zoomToDeviceFullscreen() {
         zoom = 1;       // Crop the picture to cover the device display without stretching it.
         pinchScale = 1f;
+        // Do not start periodic frame readback when entering Crop. TextureView frame
+        // capture is intentionally disabled because it can block UI interaction on some GPUs.
         App.main.removeCallbacks(barLoop);
-        App.main.post(barLoop);
         fit();
         say(App.t(R.string.player_zoom_say, App.t(R.string.player_zoom_fill)));
         refreshChips();
