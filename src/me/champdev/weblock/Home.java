@@ -657,6 +657,7 @@ public class Home extends Activity {
             long age = now - jellyfinRandomLoadedAt;
             if (age < JELLYFIN_RANDOM_RETRY_MS && jellyfinRandomMovies.isEmpty()) return;
             if (age < JELLYFIN_RANDOM_TTL_MS && !jellyfinRandomMovies.isEmpty()) {
+                col.addView(heading(App.t(R.string.home_jellyfin_random_movies)));
                 addJellyfinRandomMovieViews(jellyfinRandomMovies, server, token);
                 return;
             }
