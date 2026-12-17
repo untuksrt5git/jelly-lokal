@@ -36,7 +36,7 @@ These classes are not safe to delete based on filename or manifest registration 
 - `Downloads`, `DownloadsActivity`, `DownloadService`, and `DownloadHeaderPolicy` are retained because the download screen/service is still registered.
 - `PlayerStats`, `Subs`, `SubFetch`, `SubSync`, `SpeechMeter`, `Skips`, and other player helpers are referenced by the transplanted player implementation. Their call paths need method-level separation before removal.
 
-## PlayerActivity legacy dependency map — phase 4
+## PlayerActivity legacy dependency map — phase 6
 
 The player is a shared implementation transplanted from the earlier StreamHub player. The following groups are distinct legacy branches; they are not Jellyfin server-reporting or core Media3 playback code.
 
@@ -47,8 +47,8 @@ The player is a shared implementation transplanted from the earlier StreamHub pl
 | Browser / page integration | `WebActivity.active` is consulted for page title, server/quality selection, show metadata, stream changes, subtitle lookup and episode flow. Several callbacks return to the active page. | Legacy-only but widely coupled. Must replace page-derived state with Jellyfin intent/metadata before detaching `WebActivity.java`. |
 | Nuvio / addon fallback | Non-Jellyfin URL guard, Nuvio-specific unsupported-container WebView fallback, HTTP/DNS provider failover and next-provider intents in `onPlayerError()`; `NuvioResolverActivity` and `NuvioNetworkGuard`. | Legacy-only. The Jellyfin media path is separately validated by `JellyfinNetworkPolicy`; preserve that boundary while removing non-Jellyfin retries. |
 | WARP / generic transport | `routeThroughWarp()`, `PublicMediaDataSource` and legacy proxy restoration. | Legacy-only. Audit global proxy restoration and source factory selection before detaching. |
-| Casting | The old player button, receiver pairing, remote activity-result and PIP guard, plus the Home overlay-permission row. | **Detached in phase 5.** Build #204 excludes `Cast`, `Chromecast` and `Dlna`; their source files are removed in this commit. |
-| Third-party scrobbling | Simkl, PunchPlay, Trakt and anime-list calls were previously made on Ready, play/pause, Ended and `onDestroy()`. | **Detached in phase 4.** Jellyfin `Playing / Progress / Stopped` remains owned by `JellyfinPlaybackReporter` and its call sites are unchanged. |
+| Casting | The old player button, receiver pairing, remote activity-result and PIP guard, plus the Home overlay-permission row. | **Removed in phase 5.** Build #204 excluded `Cast`, `Chromecast` and `Dlna`; Build #206 passed after their source files were deleted. |
+| Third-party trackers / sign-in | Player-side Simkl, PunchPlay, Trakt and anime-list calls, plus legacy Home settings and AuthActivity callbacks. | Player hooks detached in phase 4; Home settings/auth UI removed in phase 6. Jellyfin `Playing / Progress / Stopped` remains owned by `JellyfinPlaybackReporter`. Build #208 excluded `AniList`, `Mal`, `Simkl`, `PunchPlay`, `Trakt`, `AuthActivity` and `AnimeSync`; their source files are deleted in this commit. |
 | Subtitle / audio / resume | Media3 native Jellyfin tracks, `jellyfinAudioStreamIndex` / `jellyfinSubtitleStreamIndex`, side-loaded subtitle selection, local upload, `Subs`, `SubFetch`, `SubSync`, resume and seek callbacks. | Shared/core playback behavior. Retain unless a dedicated replacement has equivalent track/reporting tests. |
 
 Do not delete a legacy source file solely because its Activity is absent from the manifest. First remove its last active call sites and callback registrations, then measure the source closure and inspect reflection/class-name references.
@@ -83,8 +83,10 @@ The Android build now invokes javac from the five components registered in Andro
 **Measured dependency-closure changes:**
 
 - Build #198 (before method-level separation): 204 compiled classes.
-- Build #200 (third-party scrobbling removed from `PlayerActivity`): 203 compiled classes; `AnimeSync` was excluded.
-- Build #204 (disabled Cast UI/lifecycle detached): 191 compiled classes; `Cast`, `Chromecast` and `Dlna` were excluded. The APK ZIP artifact was 5,990,004 bytes (SHA-256 `4233c8f6a1eb72295838a16a1a254d8359bd9445d5fc8a0c5e1a1b1293909178`). Both push and PR validation succeeded.
+- Build #200 (third-party scrobbling removed from `PlayerActivity`): 203 compiled classes; `AnimeSync` was excluded. Artifact ZIP: 6,023,955 bytes.
+- Build #204 (disabled Cast UI/lifecycle detached): 191 compiled classes; `Cast`, `Chromecast` and `Dlna` were excluded. Artifact ZIP: 5,990,004 bytes.
+- Build #206 (Cast source files deleted): 191 compiled classes; Build and PR validation succeeded. Artifact ZIP: 5,989,995 bytes.
+- Build #208 (legacy tracker account UI/auth removed from `Home`): 181 compiled classes; `AniList`, `Mal`, `Simkl`, `PunchPlay`, `Trakt`, `AuthActivity` and `AnimeSync` were excluded. Artifact ZIP: 5,957,234 bytes (SHA-256 `3711a6dfb13be752c71d786ed5e3d2621cdc6468cbd15aa36cafaca5d59c2e9e`).
 
 The active player marker `PlayerActivity.current` remains intentionally: `WebActivity` still reads it in a legacy callback guard. A first attempt to remove that field failed compilation; the field and its onCreate/onDestroy lifecycle were restored without restoring the Cast feature.
 
