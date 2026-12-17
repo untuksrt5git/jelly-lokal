@@ -46,6 +46,42 @@ fetch "$FAILURE_PATH" "$TMP/$FAILURE"
 jar tf "$TMP/$GUAVA" >/dev/null
 jar tf "$TMP/$FAILURE" >/dev/null
 
+# OkHttp gives the download layer a custom DNS resolver so it connects only to
+# the exact addresses validated by DownloadNetworkPolicy.
+OKHTTP=okhttp-jvm-5.5.1.jar
+OKIO=okio-jvm-3.18.1.jar
+KOTLIN=kotlin-stdlib-2.1.21.jar
+OKHTTP_PATH="com/squareup/okhttp3/okhttp-jvm/5.5.1/$OKHTTP"
+OKIO_PATH="com/squareup/okio/okio-jvm/3.18.1/$OKIO"
+KOTLIN_PATH="org/jetbrains/kotlin/kotlin-stdlib/2.1.21/$KOTLIN"
+fetch "$OKHTTP_PATH" "$TMP/$OKHTTP"
+fetch "$OKIO_PATH" "$TMP/$OKIO"
+fetch "$KOTLIN_PATH" "$TMP/$KOTLIN"
+
+verify_sha256_sidecar() {
+  artifact=$1
+  sidecar=$2
+  label=$3
+  digest=$(awk '{print $1}' "$sidecar")
+  case "$digest" in *[!0-9a-fA-F]*|'') echo "Invalid $label SHA-256 metadata" >&2; exit 1 ;; esac
+  test "${#digest}" -eq 64
+  printf '%s  %s\n' "$digest" "$artifact" | sha256sum --check --status
+}
+fetch "$OKHTTP_PATH.sha256" "$TMP/okhttp.sha256"
+fetch "$OKIO_PATH.sha256" "$TMP/okio.sha256"
+verify_sha256_sidecar "$TMP/$OKHTTP" "$TMP/okhttp.sha256" "OkHttp"
+verify_sha256_sidecar "$TMP/$OKIO" "$TMP/okio.sha256" "Okio"
+
+# Pin Kotlin stdlib to the SHA-256 recorded in JetBrains' own Gradle
+# dependency-verification metadata for version 2.1.21.
+printf '%s  %s\n' \
+  263bdc679e1f62012db7b091796279b6d71cf36f4797a98ff1ace05835f201c8 \
+  "$TMP/$KOTLIN" | sha256sum --check --status
+
+jar tf "$TMP/$OKHTTP" | grep -qx 'okhttp3/OkHttpClient.class'
+jar tf "$TMP/$OKIO" | grep -qx 'okio/BufferedSource.class'
+jar tf "$TMP/$KOTLIN" | grep -qx 'kotlin/KotlinVersion.class'
+
 # Verify Guava against the checksum sidecar published alongside the Maven artifact.
 # Maven Central reliably publishes SHA-1 sidecars; this is an integrity check over
 # the HTTPS download, while failureaccess remains pinned with SHA-256 below.
@@ -65,7 +101,10 @@ printf '%s  %s\n' \
 jar tf "$TMP/$GUAVA" | grep -qx 'com/google/common/collect/CompactHashMap.class'
 jar tf "$TMP/$GUAVA" | grep -qx 'com/google/common/collect/HashBiMap.class'
 
-rm -f libs/guava-*.jar libs/failureaccess-*.jar
+rm -f libs/guava-*.jar libs/failureaccess-*.jar libs/okhttp-jvm-*.jar libs/okio-jvm-*.jar libs/kotlin-stdlib-*.jar
 mv "$TMP/$GUAVA" "libs/$GUAVA"
 mv "$TMP/$FAILURE" "libs/$FAILURE"
-echo "Verified Android dependencies: Guava 33.8.0-android, failureaccess 1.0.3"
+mv "$TMP/$OKHTTP" "libs/$OKHTTP"
+mv "$TMP/$OKIO" "libs/$OKIO"
+mv "$TMP/$KOTLIN" "libs/$KOTLIN"
+echo "Verified Android dependencies: Guava 33.8.0-android, failureaccess 1.0.3, OkHttp 5.5.1, Okio 3.18.1, Kotlin 2.1.21"
