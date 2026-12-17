@@ -1,0 +1,52 @@
+name: Rebuild Jelly Lokal from StreamHub
+on:
+  push:
+    branches: [rebuild/streamhub-player]
+    paths:
+      - .github/workflows/transplant-from-streamhub.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  transplant:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: rebuild/streamhub-player
+          persist-credentials: true
+      - name: Import StreamHub source baseline
+        env:
+          STREAMHUB_REF: be5150dea9f3ec931cec85d8f8e9a0351dd864ae
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/streamhub
+          curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fL "https://github.com/untuksrt5git/StreamHub/archive/${STREAMHUB_REF}.tar.gz" -o /tmp/streamhub.tar.gz
+          tar -xzf /tmp/streamhub.tar.gz --strip-components=1 -C /tmp/streamhub
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a /tmp/streamhub/. .
+          # Give the standalone application its own package identity and branding.
+          sed -i 's/package="id.untuksrt5git.streamhub"/package="id.untuksrt5git.jellylokal"/' AndroidManifest.xml
+          sed -i 's/android:label="StreamHub"/android:label="Jelly Lokal"/' AndroidManifest.xml
+          sed -i 's/StreamHub-TV/ JellyLokal-TV/g; s/StreamHub-Android/JellyLokal-Android/g; s/StreamHub\\*/JellyLokal\\*/g' build.sh
+          # Enable the copied upstream build workflow on this standalone repository branch.
+          sed -i 's/branches: \[main, feature\/streamhub-foundation, feature\/github-website-sync, refactor\/jellyfin-extraction\]/branches: [rebuild\/streamhub-player]/' .github/workflows/build.yml
+          # Keep the transplant workflow available for audit/reproducibility.
+          mkdir -p .github/workflows
+          cat > REBUILD_BASELINE.md <<'EOF'
+          # Jelly Lokal rebuild baseline
+          
+          This application is rebuilt from StreamHub commit be5150dea9f3ec931cec85d8f8e9a0351dd864ae.
+          The old Jelly Lokal player implementation is intentionally not part of this baseline.
+          Jellyfin integration is retained from StreamHub's Jellyfin adapter: server connection,
+          authentication, library browsing, local-Wi-Fi network policy, media-source negotiation,
+          subtitles/audio tracks, resume/progress, and playback-session reporting.
+          
+          The player, controls, gestures, rendering path, Android source tree, resources, dependencies,
+          and plain-SDK build pipeline come from the StreamHub baseline.
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Rebuild Jelly Lokal from StreamHub player foundation"
+          git push origin HEAD:rebuild/streamhub-player
