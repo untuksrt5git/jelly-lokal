@@ -13,6 +13,15 @@ final class DownloadQueueKeyStore {
 
     private DownloadQueueKeyStore() { }
 
+    static synchronized SecretKey getExisting() throws Exception {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        if (!store.containsAlias(ALIAS)) throw new java.security.KeyStoreException("Download queue key is missing");
+        java.security.Key existing = store.getKey(ALIAS, null);
+        if (!(existing instanceof SecretKey)) throw new IllegalStateException("Download queue key is unavailable");
+        return (SecretKey) existing;
+    }
+
     static synchronized SecretKey getOrCreate() throws Exception {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
