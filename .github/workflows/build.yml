@@ -1,5 +1,5 @@
 name: Jelly Lokal Android APK
-run-name: "Jelly Lokal — Android APK & WARP Validation"
+run-name: "Jelly Lokal — Android APK Validation"
 
 on:
   push:
@@ -28,21 +28,12 @@ jobs:
           server-username: unused
           server-password: unused
 
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: warp/go.mod
-          cache-dependency-path: warp/go.sum
-
       # The runner already has an Android SDK; make sure the pieces build.sh uses are there
       - name: Android SDK
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-34" "build-tools;35.0.0" > /dev/null
-
-      - name: Test the WARP helper
-        working-directory: warp
-        run: go test ./...
 
       - name: Test website control classification
         run: node test/roles.test.mjs
@@ -59,11 +50,7 @@ jobs:
           javac -d build/download-header-test src/me/champdev/weblock/DownloadHeaderPolicy.java test/DownloadHeaderPolicyTest.java
           java -cp build/download-header-test me.champdev.weblock.DownloadHeaderPolicyTest
 
-      - name: Build the WARP helper
-        run: warp/build.sh
-
-      # With the key stored as secrets the APKs are signed with the project key; without them (forks, pull requests)
-      # build.sh makes a throw-away key, fine for checking that it builds
+      # Jelly Lokal is Jellyfin-only: WARP is not initialized or packaged.
       # Pull-request builds are untrusted validation only. Never expose release
       # signing secrets to PR code or PR-controlled workflow changes.
       - name: Signing key (trusted events only)
