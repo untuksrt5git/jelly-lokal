@@ -389,8 +389,8 @@ public final class JellyfinActivity extends Activity {
             // The user can configure the canonical server URL explicitly instead.
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("Accept", "application/json");
-            String authHeader = "MediaBrowser Client=\"Jelly Lokal\", Device=\"Android\", DeviceId=\"" + deviceId + "\", Version=\"1.0\"";
-            if (token != null && !token.isEmpty()) authHeader += ", Token=\"" + token + "\"";
+            String authHeader = "MediaBrowser Client=\"Jelly Lokal\", Device=\"Android\", DeviceId=\"JellyLokal-Jellyfin-Android\", Version=\"1.0\"";
+            authHeader += ", Token=\"" + token + "\"";
             // Jellyfin requires client identity in Authorization even before a token is issued.
             c.setRequestProperty("Authorization", authHeader);
             if (body != null) {
