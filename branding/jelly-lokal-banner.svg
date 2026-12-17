@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="600" viewBox="0 0 1600 600" role="img" aria-labelledby="title desc">
+  <title id="title">Jelly Lokal</title>
+  <desc id="desc">Your Jellyfin library. A real Android player.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050b20"/>
+      <stop offset=".55" stop-color="#071b3c"/>
+      <stop offset="1" stop-color="#061126"/>
+    </linearGradient>
+    <linearGradient id="aqua" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#70f4ee"/>
+      <stop offset=".48" stop-color="#22c8e8"/>
+      <stop offset="1" stop-color="#2877ef"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14386b"/>
+      <stop offset="1" stop-color="#07152c"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#0bbbd2" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#0bbbd2" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="24"/>
+    </filter>
+  </defs>
+  <rect width="1600" height="600" rx="30" fill="url(#bg)"/>
+  <ellipse cx="1320" cy="100" rx="420" ry="260" fill="url(#glow)"/>
+  <ellipse cx="350" cy="530" rx="520" ry="150" fill="#057eb6" opacity=".12" filter="url(#soft)"/>
+  <path d="M0 455 C260 590 510 520 760 455 S1190 390 1600 470" fill="none" stroke="#0b8fd0" stroke-width="7" opacity=".35"/>
+  <path d="M0 490 C280 610 520 550 780 485 S1210 425 1600 500" fill="none" stroke="url(#aqua)" stroke-width="3" opacity=".7"/>
+  <path d="M1040 0 C1190 70 1320 48 1600 0" fill="none" stroke="#16b9d7" stroke-width="2" opacity=".28"/>
+  <g transform="translate(92 155)">
+    <rect x="0" y="0" width="250" height="210" rx="42" fill="#082347" stroke="url(#aqua)" stroke-width="10"/>
+    <path d="M102 62 Q96 58 96 70 V145 Q96 157 107 151 L171 115 Q182 108 171 101 Z" fill="#f4ffff"/>
+    <rect x="35" y="172" width="31" height="45" rx="8" fill="#1688d6"/>
+    <rect x="82" y="158" width="31" height="59" rx="8" fill="#1aaedb"/>
+    <rect x="129" y="145" width="31" height="72" rx="8" fill="#25c7d7"/>
+    <rect x="176" y="132" width="31" height="85" rx="8" fill="#61e4db"/>
+    <path d="M-16 229 Q125 190 266 229" fill="none" stroke="url(#aqua)" stroke-width="7" opacity=".85"/>
+  </g>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="405" y="278" fill="#f7fbff" font-size="100" font-weight="800" letter-spacing="2">JELLY LOKAL</text>
+    <text x="412" y="346" fill="#8feaf1" font-size="35" font-weight="500">Your Jellyfin library. A real Android player.</text>
+    <text x="414" y="405" fill="#8fa6c6" font-size="23" letter-spacing="3">ANDROID PHONE  •  TABLET  •  TV</text>
+  </g>
+  <g transform="translate(1110 170)" stroke="url(#aqua)" stroke-width="7" fill="url(#screen)">
+    <rect x="0" y="0" width="340" height="205" rx="18"/>
+    <path d="M135 207 V231 M205 207 V231 M94 234 H246" fill="none" stroke-linecap="round"/>
+    <rect x="262" y="72" width="142" height="220" rx="22" fill="#081a35" stroke="#53dbe8" stroke-width="6"/>
+    <path d="M316 88 H350" stroke="#53dbe8" stroke-width="4" stroke-linecap="round"/>
+    <rect x="293" y="115" width="80" height="143" rx="6" fill="#0e2c50" stroke="#236caa" stroke-width="2"/>
+    <rect x="-46" y="83" width="118" height="157" rx="17" fill="#0a1c38" stroke="#328ed6" stroke-width="6"/>
+    <rect x="-34" y="101" width="94" height="115" rx="6" fill="#0d2a4d" stroke="#236caa" stroke-width="2"/>
+  </g>
+  <g fill="#66e6ed" opacity=".7">
+    <circle cx="1030" cy="128" r="4"/><circle cx="1062" cy="98" r="3"/><circle cx="1500" cy="132" r="5"/>
+    <circle cx="1000" cy="360" r="3"/><circle cx="1475" cy="425" r="4"/>
+  </g>
+</svg>
