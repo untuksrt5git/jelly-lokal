@@ -47,7 +47,7 @@ jar tf "$TMP/$GUAVA" >/dev/null
 jar tf "$TMP/$FAILURE" >/dev/null
 
 # OkHttp gives the download layer a custom DNS resolver so it connects only to
-# the exact addresses validated by DownloadNetworkPolicy.
+# the exact addresses validated by DownloadNetworkPolicy. Runtime JARs are SHA-256 pinned.
 OKHTTP=okhttp-jvm-5.5.1.jar
 OKIO=okio-jvm-3.18.1.jar
 KOTLIN=kotlin-stdlib-2.1.21.jar
@@ -58,21 +58,17 @@ fetch "$OKHTTP_PATH" "$TMP/$OKHTTP"
 fetch "$OKIO_PATH" "$TMP/$OKIO"
 fetch "$KOTLIN_PATH" "$TMP/$KOTLIN"
 
-verify_sha1_sidecar() {
-  artifact=$1
-  sidecar=$2
+verify_pinned_sha256() {
+  expected=$1
+  artifact=$2
   label=$3
-  digest=$(awk '{print $1}' "$sidecar")
-  case "$digest" in *[!0-9a-fA-F]*|'') echo "Invalid $label SHA-1 metadata" >&2; exit 1 ;; esac
-  test "${#digest}" -eq 40
-  printf '%s  %s\n' "$digest" "$artifact" | sha1sum --check --status
+  printf '%s  %s\n' "$expected" "$artifact" | sha256sum --check --status || {
+    echo "$label SHA-256 mismatch" >&2
+    exit 1
+  }
 }
-fetch "$OKHTTP_PATH.sha1" "$TMP/okhttp.sha1"
-fetch "$OKIO_PATH.sha1" "$TMP/okio.sha1"
-verify_sha1_sidecar "$TMP/$OKHTTP" "$TMP/okhttp.sha1" "OkHttp"
-verify_sha1_sidecar "$TMP/$OKIO" "$TMP/okio.sha1" "Okio"
-echo "Resolved OkHttp SHA-256: $(sha256sum "$TMP/$OKHTTP" | awk '{print $1}')"
-echo "Resolved Okio SHA-256: $(sha256sum "$TMP/$OKIO" | awk '{print $1}')"
+verify_pinned_sha256 4039527bd1f2e40b66e20b0e52c689cf56074b938ea02678141495f5160f1047 "$TMP/$OKHTTP" "OkHttp 5.5.1"
+verify_pinned_sha256 b97b640557a650d15411f2be29aef558c4e422a83653cb18ba494311dbed18be "$TMP/$OKIO" "Okio 3.18.1"
 
 
 # Pin Kotlin stdlib to the SHA-256 recorded in JetBrains' own Gradle
