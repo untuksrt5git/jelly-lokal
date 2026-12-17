@@ -1065,7 +1065,7 @@ public class PlayerActivity extends Activity {
             boolean handled = swipe(v, ev);
             if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL)
                 gestureIntercepting = false;
-            return handled;
+            return true; // the gesture detector owns video taps; don't fall through to a second root click.
         });
         setContentView(root);
         // The player root is the single owner of immersive flags. Do not let the
@@ -1092,7 +1092,7 @@ public class PlayerActivity extends Activity {
                     && isInteractiveTouchTarget(child, cx, cy)) return true;
             }
         }
-        return (view.isClickable() || view.isLongClickable() || view.isFocusable())
+        return view != playerRoot && (view.isClickable() || view.isLongClickable() || view.isFocusable())
             && x >= 0 && y >= 0 && x < view.getWidth() && y < view.getHeight();
     }
 
@@ -1248,8 +1248,8 @@ public class PlayerActivity extends Activity {
                     float slop = dp(14);
                     if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
                         if (!App.tv && player != null && !player.isCurrentMediaItemLive()
-                            && Math.abs(dy) < slop && downX > v.getWidth() * 0.22f && downX < v.getWidth() * 0.78f
-                            && downY > v.getHeight() * 0.22f && downY < v.getHeight() * 0.78f) {
+                            && downX > v.getWidth() * 0.12f && downX < v.getWidth() * 0.88f
+                            && downY > v.getHeight() * 0.12f && downY < v.getHeight() * 0.88f) {
                             long duration = player.getDuration();
                             if (duration > 0 && duration != C.TIME_UNSET) {
                                 centerScrubbing = true;
