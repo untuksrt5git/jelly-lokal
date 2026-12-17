@@ -3849,6 +3849,37 @@ public class Home extends Activity {
         if (placeholder != null) placeholder.setVisibility(View.GONE);
     }
 
+    /**
+     * Jelly Lokal artwork must use the same Wi-Fi/origin policy as Jellyfin API and playback.
+     * Never put the account token in an image URL or send Jellyfin requests through WARP.
+     */
+    private static InputStream openImageStream(String address, String referer) throws Exception {
+        if (!App.jellyfinOnly) return Warp.openPublic(address, 7000, 22000, referer);
+        java.net.URL target = new java.net.URL(address);
+        JellyfinNetworkPolicy.validateConfiguredMedia(App.app, target);
+        String token = SecretStore.get(App.app, "jellyfin_token");
+        if (token.isEmpty()) throw new SecurityException("Jellyfin session is unavailable");
+        java.net.HttpURLConnection connection = JellyfinNetworkPolicy.openConnection(App.app, target);
+        connection.setConnectTimeout(9000);
+        connection.setReadTimeout(15000);
+        connection.setInstanceFollowRedirects(false);
+        connection.setRequestProperty("Accept", "image/*");
+        connection.setRequestProperty("X-Emby-Token", token);
+        int status = connection.getResponseCode();
+        long length = connection.getContentLengthLong();
+        if (status < 200 || status >= 300 || length > 8L * 1024 * 1024) {
+            connection.disconnect();
+            throw new IOException(status >= 300 && status < 400
+                ? "Jellyfin image redirect blocked" : status < 200 || status >= 300
+                ? "Jellyfin image HTTP " + status : "Jellyfin image exceeds the 8 MB limit");
+        }
+        return new java.io.FilterInputStream(connection.getInputStream()) {
+            @Override public void close() throws IOException {
+                try { super.close(); } finally { connection.disconnect(); }
+            }
+        };
+    }
+
     static Bitmap fetch(String url) {
         return fetch(url, 480, "");
     }
@@ -3885,9 +3916,14 @@ public class Home extends Activity {
                 File tmp = new File(dir, name + "." + Thread.currentThread().getId() + ".tmp");   // two sizes of one picture can load at once
                 Exception downloadError = null;
                 for (int attempt = 0; attempt < 2; attempt++) {
-                    try (InputStream in = Warp.openPublic(url, 7000, 22000, referer); FileOutputStream out = new FileOutputStream(tmp)) {
+                    try (InputStream in = openImageStream(url, referer); FileOutputStream out = new FileOutputStream(tmp)) {
                         byte[] buf = new byte[16384];
-                        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                        long total = 0;
+                        for (int n; (n = in.read(buf)) > 0; ) {
+                            total += n;
+                            if (total > 8L * 1024 * 1024) throw new IOException("Image exceeds the 8 MB limit");
+                            out.write(buf, 0, n);
+                        }
                         downloadError = null;
                         break;
                     } catch (Exception e) {
