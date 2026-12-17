@@ -1004,7 +1004,7 @@ public class PlayerActivity extends Activity {
             bottomBar.setPadding(pad2 + l, dp(30), pad2 + r, dp(10) + bt);
             return in;
         });
-        root.setOnClickListener(v -> { if (panel != null) closePanel(); else if (controls.getVisibility() == View.VISIBLE) hideControls(); else showControls(); });
+        root.setOnClickListener(v -> { if (hudTapRestored) { hudTapRestored = false; return; } if (panel != null) closePanel(); else if (controls.getVisibility() == View.VISIBLE) hideControls(); else showControls(); });
         root.setOnTouchListener(this::swipe);
         setContentView(root);
         // The player root is the single owner of immersive flags. Do not let the
@@ -2481,11 +2481,13 @@ public class PlayerActivity extends Activity {
     // brought back without relying solely on the root view's click dispatch.
     private float hudTapX, hudTapY;
     private boolean hudTapCandidate;
+    private boolean hudTapRestored;
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         if (!inPip && controls != null && controls.getVisibility() != View.VISIBLE) {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
+                hudTapRestored = false;
                 hudTapX = event.getX();
                 hudTapY = event.getY();
                 hudTapCandidate = true;
@@ -2497,6 +2499,7 @@ public class PlayerActivity extends Activity {
                 hudTapCandidate = false;
             } else if (action == MotionEvent.ACTION_UP && hudTapCandidate) {
                 hudTapCandidate = false;
+                hudTapRestored = true;
                 showControls();
             }
         }
