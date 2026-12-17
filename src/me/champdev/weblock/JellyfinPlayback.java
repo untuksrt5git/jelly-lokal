@@ -39,12 +39,16 @@ final class JellyfinPlayback {
     }
 
     static String playMethod(JSONObject source) {
-        if (!source.optString("DirectPlayUrl", "").isEmpty())
+        // Match selectSource(): prefer the server's no-transcode routes even when
+        // Jellyfin also advertises a TranscodingUrl for the same media source.
+        if (!source.optString("DirectPlayUrl", "").isEmpty()
+                || source.optBoolean("SupportsDirectPlay", false))
             return "DirectPlay";
-        if (!source.optString("TranscodingUrl", "").isEmpty()) return "Transcode";
-        if (source.optBoolean("SupportsDirectStream", false)) return "DirectStream";
-        if (source.optBoolean("SupportsTranscoding", false)) return "Transcode";
-        if (source.optBoolean("SupportsDirectPlay", false)) return "DirectPlay";
+        if (source.optBoolean("SupportsDirectStream", false))
+            return "DirectStream";
+        if (!source.optString("TranscodingUrl", "").isEmpty()
+                || source.optBoolean("SupportsTranscoding", false))
+            return "Transcode";
         return "";
     }
 
