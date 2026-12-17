@@ -432,111 +432,205 @@ public class PlayerActivity extends Activity {
      * `kind`: 0 = wide tiles with a logo, 1 = upright posters, 2 = wide pictures. The buttons move up and sit above it. Left/Right move, OK picks, Back or a tap outside closes. `current` is marked.
      */
     void shelf(String title, int n, int kind, java.util.function.IntFunction<String[]> item, java.util.function.IntConsumer pick, int current) {
+        if (controls == null || !(controls.getParent() instanceof FrameLayout) || item == null) return;
         boolean posters = kind == 1;
         FrameLayout root = (FrameLayout) controls.getParent();
-        if (panel != null) root.removeView(panel);
-        // The title and the buttons (Previous, Next...) stay on screen: they move up and the strip takes the bottom edge
+
+        if (panel != null) {
+            android.view.ViewParent oldParent = panel.getParent();
+            if (oldParent instanceof android.view.ViewGroup) {
+                ((android.view.ViewGroup) oldParent).removeView(panel);
+            }
+            panel = null;
+        }
+        if (bottomBar != null) bottomBar.setTranslationY(0f);
+
         showControls();
         rowFocus(false);
         controls.setVisibility(View.VISIBLE);
-        tip.setVisibility(View.GONE);
+        if (tip != null) tip.setVisibility(View.GONE);
         hideAt = Long.MAX_VALUE;
+
         LinearLayout p = new LinearLayout(this);
+        p.setId(View.generateViewId());
         p.setOrientation(LinearLayout.VERTICAL);
-        p.setClickable(true);   // a tap on the strip is not a tap on the picture
-        p.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x73000000, 0x99000000}));   // see-through: the picture shows behind the cards
+        p.setClickable(true);
+        p.setFocusable(false);
+        p.setBackground(new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0x73000000, 0xCC000000}
+        ));
         p.setPadding(0, dp(8), 0, dp(12));
-        p.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> bottomBar.setTranslationY(t - b));   // the buttons ride on top of it
-        // One shade from the buttons down: the bar's fade ends where the strip's begins (no darker band between them)
-        bottomBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0x73000000}));
+
+        if (bottomBar != null) {
+            bottomBar.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00000000, 0x73000000}
+            ));
+            p.addOnLayoutChangeListener((v, l, t, rr, b, ol, ot, orr, ob) -> {
+                if (bottomBar == null) return;
+                int shelfHeight = Math.max(0, b - t);
+                int maxUp = Math.max(0, bottomBar.getTop());
+                bottomBar.setTranslationY(-Math.min(shelfHeight, maxUp));
+            });
+        }
+
         TextView head = new TextView(this);
-        head.setText(title);
+        head.setText(title != null ? title : "");
         head.setTextColor(Color.WHITE);
         head.setTextSize(15);
         head.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         head.setPadding(dp(24), 0, dp(24), dp(6));
         head.setShadowLayer(dp(3), 0, dp(1), 0xCC000000);
         p.addView(head);
+
         android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         hs.setClipChildren(false);
+        hs.setFocusable(false);
+
         LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
         row.setClipChildren(false);
+        row.setFocusable(false);
         row.setPadding(dp(20), dp(6), dp(20), dp(4));
-        int w = dp(posters ? 92 : 128), h = dp(posters ? 138 : 72);
-        View[] start = {null};
-        int[] built = {0};
-        java.util.function.IntConsumer[] grow = new java.util.function.IntConsumer[1];
-        // The cards are built a batch at a time: the next batch is added when the remote gets near the last one (a long list stays light)
+
+        int w = dp(posters ? 92 : 128);
+        int h = dp(posters ? 138 : 72);
+        int safeCount = Math.max(0, n);
+        int safeCurrent = current >= 0 && current < safeCount ? current : -1;
+        final View[] start = {null};
+        final int[] built = {0};
+        final java.util.function.IntConsumer[] grow = new java.util.function.IntConsumer[1];
+
         grow[0] = to -> {
-            for (int i = built[0]; i < to; i++) {
+            int target = Math.min(safeCount, Math.max(built[0], to));
+            for (int i = built[0]; i < target; i++) {
                 final int at = i;
                 String[] it = item.apply(i);
+                String label = it != null && it.length > 0 && it[0] != null ? it[0] : "";
+                String thumb = it != null && it.length > 1 ? it[1] : null;
+
                 LinearLayout card = new LinearLayout(this);
                 card.setOrientation(LinearLayout.VERTICAL);
+                card.setClickable(true);
+                card.setFocusable(true);
+                card.setFocusableInTouchMode(App.tv);
+                card.setDefaultFocusHighlightEnabled(false);
+
                 FrameLayout art = new FrameLayout(this);
                 art.setBackground(Home.rounded(0xFF282431, dp(10)));
                 art.setClipToOutline(true);
+                art.setDuplicateParentStateEnabled(true);
+
                 ImageView img = new ImageView(this);
                 img.setScaleType(kind == 0 ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
                 if (kind == 0) img.setPadding(dp(14), dp(10), dp(14), dp(10));
                 art.addView(img, new FrameLayout.LayoutParams(-1, -1));
-                if (it[1] != null && it[1].startsWith("http")) loadStill(img, it[1], w);
+                if (thumb != null && thumb.startsWith("http")) loadStill(img, thumb, w);
                 card.addView(art, new LinearLayout.LayoutParams(w, h));
+
                 TextView name = new TextView(this);
-                name.setText(it[0]);
-                name.setTextColor(i == current ? Home.ACCENT : Color.WHITE);
+                name.setText(label);
+                name.setTextColor(at == safeCurrent ? Home.ACCENT : Color.WHITE);
                 name.setTextSize(12);
                 name.setSingleLine();
                 name.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 name.setPadding(dp(2), dp(5), dp(2), 0);
-                name.setShadowLayer(dp(3), 0, dp(1), 0xCC000000);   // readable over a bright picture
+                name.setShadowLayer(dp(3), 0, dp(1), 0xCC000000);
                 card.addView(name, new LinearLayout.LayoutParams(w, -2));
-                GradientDrawable ring = Home.rounded(0, dp(10));
-                ring.setStroke(dp(i == current ? 2 : 3), i == current ? Home.ACCENT : Color.WHITE);
-                if (i == current) art.setForeground(ring);
-                card.setFocusable(true);
-                card.setFocusableInTouchMode(App.tv);
-                card.setDefaultFocusHighlightEnabled(false);
-                GradientDrawable white = Home.rounded(0, dp(10));
-                white.setStroke(dp(3), Color.WHITE);
-                card.setOnFocusChangeListener((v, has) -> {
-                    art.setForeground(has ? white : at == current ? ring : null);
-                    if (has) hs.smoothScrollTo(Math.max(0, v.getLeft() - hs.getWidth() / 2 + w / 2), 0);
-                    if (has && at >= built[0] - 8 && built[0] < n) grow[0].accept(Math.min(n, built[0] + 60));
+
+                GradientDrawable activeRing = Home.rounded(0, dp(10));
+                activeRing.setStroke(dp(2), Home.ACCENT);
+                GradientDrawable focusRing = Home.rounded(0, dp(10));
+                focusRing.setStroke(dp(3), Color.WHITE);
+                if (at == safeCurrent) art.setForeground(activeRing);
+
+                card.setOnFocusChangeListener((v, hasFocus) -> {
+                    if (hasFocus) {
+                        art.setForeground(focusRing);
+                        int scrollTo = Math.max(0, v.getLeft() - hs.getWidth() / 2 + w / 2);
+                        hs.smoothScrollTo(scrollTo, 0);
+                        if (at >= built[0] - 8 && built[0] < safeCount) {
+                            grow[0].accept(Math.min(safeCount, built[0] + 40));
+                        }
+                    } else {
+                        art.setForeground(at == safeCurrent ? activeRing : null);
+                    }
                 });
-                card.setOnClickListener(v -> { closePanel(); pick.accept(at); });
+
+                card.setOnClickListener(v -> {
+                    closePanel();
+                    if (pick != null) pick.accept(at);
+                });
+
                 LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
                 cp.rightMargin = dp(10);
                 row.addView(card, cp);
-                if (start[0] == null || i == current) start[0] = card;
+                if (start[0] == null || at == safeCurrent) start[0] = card;
             }
-            built[0] = to;
+            built[0] = target;
         };
-        grow[0].accept(Math.min(n, Math.max(80, current + 40)));
+
+        int initialEnd = Math.min(safeCount, Math.max(40, (safeCurrent >= 0 ? safeCurrent : 0) + 30));
+        grow[0].accept(initialEnd);
+
         hs.addView(row);
         p.addView(hs);
         root.addView(p, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         panel = p;
         shelfOpen = true;
-        if (start[0] != null) { View f = start[0]; f.post(() -> { hs.scrollTo(Math.max(0, f.getLeft() - hs.getWidth() / 2 + w / 2), 0); f.requestFocus(); }); }
+
+        if (start[0] != null) {
+            final View targetFocus = start[0];
+            targetFocus.post(() -> {
+                if (isFinishing() || isDestroyed() || !shelfOpen) return;
+                int targetX = Math.max(0, targetFocus.getLeft() - hs.getWidth() / 2 + w / 2);
+                hs.scrollTo(targetX, 0);
+                // Opening a shelf is an explicit navigation action: transfer D-pad focus to its first/current card.
+                if (App.tv) targetFocus.requestFocus();
+            });
+        }
     }
 
     int dp(float v) { return Home.dp(this, v); }
 
     /** A round, semi-transparent icon button (back, play, +/-10). */
+    boolean isDescendantOf(View child, View ancestor) {
+        if (child == null || ancestor == null) return false;
+        android.view.ViewParent curr = child.getParent();
+        while (curr != null) {
+            if (curr == ancestor) return true;
+            curr = curr.getParent();
+        }
+        return false;
+    }
+
     ImageView circle(int icon, int sizeDp, Runnable click) {
         ImageView b = new ImageView(this);
         b.setImageResource(icon);
         b.setColorFilter(Color.WHITE);
-        int pad = dp(sizeDp / 6f);   // a big icon in a tight, faint disc
+        b.setClickable(true);
+        b.setFocusable(true);
+        b.setFocusableInTouchMode(App.tv);
+        b.setDefaultFocusHighlightEnabled(false);
+        int pad = dp(sizeDp / 6f);
         b.setPadding(pad, pad, pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(0x40000000);
-        b.setBackground(bg);
-        b.setFocusable(false);
-        b.setOnClickListener(v -> click.run());
+
+        GradientDrawable normalBg = new GradientDrawable();
+        normalBg.setShape(GradientDrawable.OVAL);
+        normalBg.setColor(0x40000000);
+
+        GradientDrawable focusBg = new GradientDrawable();
+        focusBg.setShape(GradientDrawable.OVAL);
+        focusBg.setColor(0x80000000);
+        focusBg.setStroke(dp(2), Color.WHITE);
+
+        b.setBackground(normalBg);
+        b.setOnFocusChangeListener((v, hasFocus) -> v.setBackground(hasFocus ? focusBg : normalBg));
+        b.setOnClickListener(v -> {
+            if (click != null) click.run();
+        });
         b.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
         return b;
     }
@@ -3318,12 +3412,20 @@ public class PlayerActivity extends Activity {
     }
 
     void closePanel() {
-        if (panel == null) return;
-        ((android.view.ViewGroup) panel.getParent()).removeView(panel);
-        panel = null;
-        bottomBar.setTranslationY(0);
-        bottomBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0xCC000000}));
-        if (shelfOpen) { shelfOpen = false; showControls(); }   // the controls were held open for the strip: their timer runs again
+        if (panel != null) {
+            android.view.ViewParent parent = panel.getParent();
+            if (parent instanceof android.view.ViewGroup) {
+                ((android.view.ViewGroup) parent).removeView(panel);
+            }
+            panel = null;
+        }
+        shelfOpen = false;
+        if (bottomBar != null) {
+            bottomBar.setTranslationY(0f);
+            bottomBar.setBackground(null);
+        }
+        if (controls != null) controls.setVisibility(View.VISIBLE);
+        showControls();
     }
 
     /** Sub / Dub: the page's own choice (a dropdown or toggle that frame.js found: label -> its key), else Sub and Dub by the site's address (key ""). */
