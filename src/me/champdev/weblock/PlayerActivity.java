@@ -128,6 +128,8 @@ public class PlayerActivity extends Activity {
     View rew, fwd;                       // the -10 / +10 buttons beside play
     TextView epLine;                     // "Season 1 · Episode 3" under the title
     LinearLayout gesture;                // brightness / volume swipe indicator
+    boolean gestureDownPrepared;          // DOWN recorded by the root before children receive the touch
+    boolean gestureIntercepting;          // root has taken over a swipe after touch slop
     ImageView gestureIcon;
     View gestureFill;                    // the filled part of the indicator's vertical bar
     TextView gestureText;
