@@ -85,12 +85,8 @@ public class PlayerActivity extends Activity {
     TextView subtitle, title, time, timeTotal, notice;
     View spinner;
     ImageView playPause;
-    SeekBar seek, miniSeek;
+    SeekBar seek;
     View controls;
-    FrameLayout scrubHud;
-    TextView scrubLabel;
-    boolean centerScrubbing;
-    long centerScrubStart, centerScrubTarget;
     String base;
     ProxySelector previousProxy;
     boolean dragging;
@@ -98,11 +94,7 @@ public class PlayerActivity extends Activity {
     float videoRatio;
     long hideAt;
     LinearLayout chipRow;
-    HorizontalScrollView chipScroll;
     boolean fullscreenMode;
-    android.view.ScaleGestureDetector pinchDetector;
-    boolean pinching;
-    float pinchScale = 1f;
     final List<LinearLayout> chips = new ArrayList<>();
     LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipAudio, chipSubs, chipDownload, chipMore;
     Catalog.Title seriesInfo;   // the series playing, with its episodes (for Episodes and Next)
@@ -2116,23 +2108,7 @@ public class PlayerActivity extends Activity {
     // Clear only transient video gesture state before changing zoom.
     // Do not intercept or re-route touch events; the player surface remains the
     // sole gesture path, matching the StreamHub player.
-    void resetVideoGestureStateForZoom() {
-        swipeKind = 0;
-        centerScrubbing = false;
-        pinching = false;
-    }
 
-    void zoomToDeviceFullscreen() {
-        resetVideoGestureStateForZoom();
-        zoom = 1;       // Crop the picture to cover the device display without stretching it.
-        pinchScale = 1f;
-        // Do not start periodic frame readback when entering Crop. TextureView frame
-        // capture is intentionally disabled because it can block UI interaction on some GPUs.
-        App.main.removeCallbacks(barLoop);
-        fit();
-        say(App.t(R.string.player_zoom_say, App.t(R.string.player_zoom_fill)));
-        refreshChips();
-    }
 
     void cycleZoom() {
         zoom = (zoom + 1) % ZOOMS.length;
