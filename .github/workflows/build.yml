@@ -1,5 +1,5 @@
-name: StreamHub Android APK
-run-name: "StreamHub — Android APK & WARP Validation"
+name: Jelly Lokal Android APK
+run-name: "Jelly Lokal — Android APK & WARP Validation"
 
 on:
   push:
@@ -109,12 +109,12 @@ jobs:
 
       - name: Check the APKs
         run: |
-          for f in StreamHub-*.apk; do
+          for f in JellyLokal-*.apk; do
             "$ANDROID_HOME"/build-tools/35.0.0/apksigner verify --print-certs "$f" | grep -E "Signer #1 certificate (DN|SHA-256)"
           done
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: apks
-          path: StreamHub-*.apk
+          path: JellyLokal-*.apk
           if-no-files-found: error
