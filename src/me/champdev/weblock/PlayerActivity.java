@@ -1043,7 +1043,7 @@ public class PlayerActivity extends Activity {
         App.main.removeCallbacks(hideNotice);
         if (forward) {
             heldSpeed = player.getPlaybackParameters().speed;
-            player.setPlaybackSpeed(2f);
+            player.setPlaybackSpeed(3f);
         } else {
             backTo = player.getCurrentPosition();
             App.main.post(backStep);
@@ -2614,7 +2614,6 @@ public class PlayerActivity extends Activity {
         sheet(App.t(R.string.player_speed), labels, (d, i) -> {
             if (player == null) return;
             player.setPlaybackSpeed(SPEEDS[i]);
-            refreshQuickSpeedButtons();
             refreshChips();
             showControls();
         });
