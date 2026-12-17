@@ -2,7 +2,6 @@ package me.champdev.weblock;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.Context;
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.text.InputType;
@@ -52,12 +51,16 @@ public final class JellyfinActivity extends Activity {
     volatile int posterGeneration = 0;
     final String deviceId = "JellyLokal-Jellyfin-Android";
 
-    // Keep the random shelf stable for 30 minutes while the app process stays alive.
-    private static final long RANDOM_MOVIE_CACHE_TTL_MS = 30L * 60L * 1000L;
+    // The last random selection is retained only as a fast placeholder; every Movies entry refreshes it.
     private static final Object RANDOM_MOVIE_CACHE_LOCK = new Object();
     private static String randomMovieCacheKey = "";
     private static String randomMovieCacheJson = "";
-    private static long randomMovieCacheAt;
+    private boolean initialResumePending = true;
+    private boolean randomMovieLoading = false;
+    private boolean randomRefreshPending = false;
+    private int randomMovieRequestGeneration = 0;
+    private LinearLayout randomMovieStrip;
+    private TextView randomShuffleButton;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -106,6 +109,21 @@ public final class JellyfinActivity extends Activity {
                 list.post(() -> { if (!isFinishing()) openItemDetail(openItemId, selectedTitle); });
             }
         } else connectionDialog();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        // onCreate() already loads the first selection. Only refresh on later returns,
+        // such as coming back from the native player or another Activity.
+        if (initialResumePending) {
+            initialResumePending = false;
+            return;
+        }
+        if (!isFinishing() && "Movie".equals(libraryType) && searchTerm.isEmpty()
+                && randomMovieStrip != null && randomMovieStrip.isAttachedToWindow()) {
+            if (randomMovieLoading) randomRefreshPending = true;
+            else refreshRandomMovies();
+        }
     }
 
     int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -158,7 +176,7 @@ public final class JellyfinActivity extends Activity {
         TextView v = text(label, size);
         v.setGravity(Gravity.CENTER);
         v.setTextColor(themeColor("text"));
-        v.setBackground(Home.rounded(color, dp(10)));
+        v.setBackground(PlayerUi.rounded(color, dp(10)));
         v.setPadding(dp(12), dp(6), dp(12), dp(6));
         v.setMinHeight(dp(38));
         return v;
@@ -232,7 +250,7 @@ public final class JellyfinActivity extends Activity {
         searchBox.setTextSize(landscape ? 14 : 16);
         searchBox.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         searchBox.setOnEditorActionListener((v, action, event) -> { searchTerm = searchBox.getText().toString().trim(); loadLibrary(); return true; });
-        searchBox.setBackground(Home.rounded(cardColor(), dp(10)));
+        searchBox.setBackground(PlayerUi.rounded(cardColor(), dp(10)));
         searchBox.setPadding(dp(12), 0, dp(8), 0);
         filters.addView(searchBox, new LinearLayout.LayoutParams(0, dp(landscape ? 42 : 48), 2));
         sortSpinner = new Spinner(this);
@@ -255,7 +273,7 @@ public final class JellyfinActivity extends Activity {
         status.setTextColor(muted());
         status.setPadding(dp(12), dp(7), dp(12), dp(7));
         status.setMaxLines(2);
-        status.setBackground(Home.rounded(cardColor(), dp(10)));
+        status.setBackground(PlayerUi.rounded(cardColor(), dp(10)));
         LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(-1, -2);
         statusLp.setMargins(0, dp(6), 0, dp(4));
         controls.addView(status, statusLp);
@@ -437,63 +455,19 @@ public final class JellyfinActivity extends Activity {
         }
     }
 
-    /** Random movie picks for Home. Keep this request on the configured Jellyfin origin and never follow redirects with credentials. */
-    static JSONArray fetchRandomMovies(Context context, String server, String token, String userId) throws Exception {
-        if (server == null || server.isEmpty() || token == null || token.isEmpty() || userId == null || userId.isEmpty())
-            throw new SecurityException("Jellyfin session is unavailable");
-        URL endpoint = new URL(server + "/Users/" + android.net.Uri.encode(userId)
-            + "/Items?Recursive=true&IncludeItemTypes=Movie&SortBy=Random&Limit=24&Fields=ProductionYear%2CRunTimeTicks%2CUserData");
-        JellyfinNetworkPolicy.validate(context, endpoint);
-        HttpURLConnection connection = (HttpURLConnection) JellyfinNetworkPolicy.openConnection(context, endpoint);
-        try {
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(9000);
-            connection.setReadTimeout(12000);
-            connection.setInstanceFollowRedirects(false);
-            connection.setRequestProperty("Accept", "application/json");
-            String authHeader = "MediaBrowser Client=\\\"Jelly Lokal\\\", Device=\\\"Android\\\", DeviceId=\\\"JellyLokal-Jellyfin-Android\\\", Version=\\\"1.0\\\"";
-            authHeader += ", Token=\\\"" + token + "\\\"";
-            connection.setRequestProperty("Authorization", authHeader);
-            int code = connection.getResponseCode();
-            if (code < 200 || code >= 300) {
-                if (code >= 300 && code < 400) throw new java.io.IOException("Jellyfin redirected the random movie request");
-                if (code == 401 || code == 403) throw new java.io.IOException("Jellyfin session rejected; sign in again");
-                throw new java.io.IOException("Jellyfin random movie request failed (HTTP " + code + ")");
-            }
-            long length = connection.getContentLengthLong();
-            if (length > 1024L * 1024L) throw new java.io.IOException("Jellyfin random movie response is too large");
-            try (InputStream in = connection.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                byte[] buffer = new byte[8192];
-                int count;
-                while ((count = in.read(buffer)) != -1) {
-                    if (out.size() + count > 1024 * 1024) throw new java.io.IOException("Jellyfin random movie response is too large");
-                    out.write(buffer, 0, count);
-                }
-                JSONObject response = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
-                JSONArray items = response.optJSONArray("Items");
-                return items == null ? new JSONArray() : items;
-            }
-        } finally {
-            connection.disconnect();
-        }
-    }
-
+    /** Random movie picks for the Jellyfin library screen. Keep this request on the configured Jellyfin origin and never follow redirects with credentials. */
     /**
      * Fetch a poster without allowing Jellyfin credentials to follow an arbitrary
      * redirect. Same-origin redirects may retain the token; cross-origin redirects
      * are followed without credentials, and HTTPS is never downgraded.
      */
     android.graphics.Bitmap loadPrimaryImage(String itemId, int maxWidth) throws Exception {
-        return loadPrimaryImage(this, server, token, itemId, maxWidth);
-    }
-
-    static android.graphics.Bitmap loadPrimaryImage(Context context, String server, String token, String itemId, int maxWidth) throws Exception {
         URL origin = new URL(server);
-        JellyfinNetworkPolicy.validate(context, origin);
+        JellyfinNetworkPolicy.validate(this, origin);
         URL current = new URL(server + "/Items/" + android.net.Uri.encode(itemId)
             + "/Images/Primary?maxWidth=" + maxWidth);
         for (int hop = 0; hop <= 4; hop++) {
-            JellyfinNetworkPolicy.validate(context, current);
+            JellyfinNetworkPolicy.validate(this, current);
             String protocol = current.getProtocol();
             if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol))
                 throw new SecurityException("Unsupported Jellyfin image URL scheme");
@@ -504,7 +478,7 @@ public final class JellyfinActivity extends Activity {
                 throw new SecurityException("Jellyfin image redirects must stay on the configured server origin");
             if ("https".equalsIgnoreCase(origin.getProtocol()) && !"https".equalsIgnoreCase(protocol))
                 throw new SecurityException("Jellyfin image redirect downgraded HTTPS");
-            HttpURLConnection conn = (HttpURLConnection) JellyfinNetworkPolicy.openConnection(context, current);
+            HttpURLConnection conn = (HttpURLConnection) JellyfinNetworkPolicy.openConnection(this, current);
             try {
                 conn.setConnectTimeout(9000);
                 conn.setReadTimeout(15000);
@@ -586,7 +560,7 @@ public final class JellyfinActivity extends Activity {
                         String id = item.optString("Id"), name = item.optString("Name"), type = item.optString("Type"), year = item.optString("ProductionYear");
                         addPoster(id, name, year, () -> openItemDetail(id, name)); }
                     startIndex += items.length();
-                    if (startIndex < totalItems) { loadMoreButton = text("Load " + Math.min(60, totalItems - startIndex) + " more  ·  " + startIndex + " / " + totalItems, 14); loadMoreButton.setGravity(Gravity.CENTER); loadMoreButton.setBackground(Home.rounded(cardHi(), dp(12)));
+                    if (startIndex < totalItems) { loadMoreButton = text("Load " + Math.min(60, totalItems - startIndex) + " more  ·  " + startIndex + " / " + totalItems, 14); loadMoreButton.setGravity(Gravity.CENTER); loadMoreButton.setBackground(PlayerUi.rounded(cardHi(), dp(12)));
                         loadMoreButton.setOnClickListener(v -> { if (loadMoreButton != null) loadMoreButton.setText("Loading…"); loadItemsPage(); }); LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(dp(8), dp(10), dp(8), dp(16)); list.addView(loadMoreButton, lp);
                     } else { TextView end = text("All " + totalItems + " " + (libraryType.equals("Movie") ? "movies" : "series") + " loaded", 12); end.setGravity(Gravity.CENTER); end.setTextColor(muted()); list.addView(end); }
                 });
@@ -598,7 +572,7 @@ public final class JellyfinActivity extends Activity {
         final int generation = requestGeneration;
         if (!searchTerm.isEmpty()) return;
 
-        // Fixed hosts keep row order deterministic even when the API responses finish at different times.
+        // Fixed hosts keep row order deterministic even when API responses finish at different times.
         LinearLayout highlights = new LinearLayout(this);
         highlights.setOrientation(LinearLayout.VERTICAL);
         LinearLayout resumeHost = new LinearLayout(this);
@@ -612,8 +586,7 @@ public final class JellyfinActivity extends Activity {
         if ("Movie".equals(libraryType)) highlights.addView(randomHost);
         list.addView(highlights, 0);
 
-        // Existing highlights load independently from the random shelf so a slow random
-        // query can never delay Continue Watching or Newly Added.
+        // Existing shelves load independently; a random refresh never reloads either one.
         App.io.execute(() -> {
             try {
                 JSONObject resume = request("GET", "/Users/" + userId + "/Items/Resume", null,
@@ -632,45 +605,201 @@ public final class JellyfinActivity extends Activity {
             } catch (Exception ignored) { }
         });
 
-        // The random movie shelf belongs to the Jellyfin library screen (this Activity),
-        // not Home.java, which is not the launcher screen in the Jelly Lokal app.
-        if (!"Movie".equals(libraryType)) return;
-        final String cacheKey = server + "\n" + userId;
-        JSONArray cached = null;
-        synchronized (RANDOM_MOVIE_CACHE_LOCK) {
-            long age = android.os.SystemClock.elapsedRealtime() - randomMovieCacheAt;
-            if (cacheKey.equals(randomMovieCacheKey) && randomMovieCacheAt > 0
-                    && age >= 0 && age < RANDOM_MOVIE_CACHE_TTL_MS && !randomMovieCacheJson.isEmpty()) {
-                try { cached = new JSONArray(randomMovieCacheJson); }
-                catch (Exception invalidCache) { randomMovieCacheJson = ""; randomMovieCacheAt = 0; }
-            }
-        }
-        if (cached != null && cached.length() > 0) {
-            addHighlightRow(randomHost, "FILM ACAK · JELLYFIN", cached, false);
+        if (!"Movie".equals(libraryType)) {
+            randomMovieStrip = null;
+            randomShuffleButton = null;
             return;
         }
 
+        // Show the last selection immediately, then always ask Jellyfin for a fresh random set.
+        JSONArray cached = null;
+        String cacheKey = server + "\n" + userId;
+        synchronized (RANDOM_MOVIE_CACHE_LOCK) {
+            if (cacheKey.equals(randomMovieCacheKey) && !randomMovieCacheJson.isEmpty()) {
+                try { cached = new JSONArray(randomMovieCacheJson); }
+                catch (Exception invalidCache) { randomMovieCacheJson = ""; randomMovieCacheKey = ""; }
+            }
+        }
+        buildRandomMovieShelf(randomHost, cached);
+        refreshRandomMovies();
+    }
+
+    void buildRandomMovieShelf(LinearLayout parent, JSONArray cached) {
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+
+        TextView title = text("FILM ACAK · JELLYFIN", 14);
+        title.setTextColor(accent());
+        title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+
+        randomShuffleButton = actionChip("↻ ACAK", 12, cardHi());
+        randomShuffleButton.setContentDescription("Acak ulang pilihan film Jellyfin");
+        randomShuffleButton.setFocusable(true);
+        randomShuffleButton.setFocusableInTouchMode(false);
+        randomShuffleButton.setOnClickListener(v -> refreshRandomMovies());
+        header.addView(randomShuffleButton, new LinearLayout.LayoutParams(-2, dp(36)));
+        parent.addView(header);
+
+        android.widget.HorizontalScrollView horizontal = new android.widget.HorizontalScrollView(this);
+        horizontal.setHorizontalScrollBarEnabled(false);
+        horizontal.setFillViewport(false);
+        randomMovieStrip = new LinearLayout(this);
+        randomMovieStrip.setOrientation(LinearLayout.HORIZONTAL);
+        horizontal.addView(randomMovieStrip);
+        parent.addView(horizontal);
+
+        if (cached != null && cached.length() > 0) populateRandomMovieStrip(cached);
+        else showRandomMovieMessage("Memuat pilihan acak…");
+    }
+
+    void showRandomMovieMessage(String message) {
+        if (randomMovieStrip == null) return;
+        randomMovieStrip.removeAllViews();
+        TextView note = text(message, 12);
+        note.setTextColor(muted());
+        note.setPadding(dp(8), dp(8), dp(8), dp(12));
+        randomMovieStrip.addView(note);
+    }
+
+    void refreshRandomMovies() {
+        if (randomMovieLoading || randomMovieStrip == null || isFinishing()
+                || !"Movie".equals(libraryType) || !searchTerm.isEmpty()
+                || server == null || server.isEmpty() || token == null || token.isEmpty()
+                || userId == null || userId.isEmpty()) return;
+
+        randomMovieLoading = true;
+        final int generation = ++randomMovieRequestGeneration;
+        final String cacheKey = server + "\n" + userId;
+        final String requestUserId = userId;
+        if (randomShuffleButton != null) {
+            randomShuffleButton.setText("MEMUAT…");
+            randomShuffleButton.setEnabled(false);
+            randomShuffleButton.setAlpha(0.65f);
+        }
+        if (randomMovieStrip.getChildCount() == 0)
+            showRandomMovieMessage("Memuat pilihan acak…");
+
         App.io.execute(() -> {
             try {
-                JSONObject random = request("GET", "/Users/" + android.net.Uri.encode(userId) + "/Items", null,
+                JSONObject random = request("GET", "/Users/" + android.net.Uri.encode(requestUserId) + "/Items", null,
                     "Recursive=true&IncludeItemTypes=Movie&SortBy=Random&Limit=12&Fields=ProductionYear%2CRunTimeTicks%2CUserData");
-                JSONArray randomItems = random.optJSONArray("Items");
-                if (randomItems == null || randomItems.length() == 0) return;
-                String serialized = randomItems.toString();
-                synchronized (RANDOM_MOVIE_CACHE_LOCK) {
-                    randomMovieCacheKey = cacheKey;
-                    randomMovieCacheJson = serialized;
-                    randomMovieCacheAt = android.os.SystemClock.elapsedRealtime();
+                JSONArray responseItems = random.optJSONArray("Items");
+                if (responseItems == null || responseItems.length() == 0)
+                    throw new java.io.IOException("Jellyfin tidak mengembalikan film acak");
+                // Take a bounded snapshot before handing it to the UI thread.
+                JSONArray result = new JSONArray();
+                java.util.HashSet<String> seen = new java.util.HashSet<>();
+                for (int i = 0; i < responseItems.length() && result.length() < 12; i++) {
+                    JSONObject item = responseItems.optJSONObject(i);
+                    if (item == null) continue;
+                    String id = item.optString("Id", "");
+                    String name = item.optString("Name", "").trim();
+                    if (id.isEmpty() || name.isEmpty() || !seen.add(id)) continue;
+                    result.put(item);
                 }
+                if (result.length() == 0) throw new java.io.IOException("Tidak ada film yang bisa ditampilkan");
                 runOnUiThread(() -> {
-                    if (generation != requestGeneration || isFinishing() || !searchTerm.isEmpty()
-                            || !"Movie".equals(libraryType)) return;
-                    addHighlightRow(randomHost, "FILM ACAK · JELLYFIN", randomItems, false);
+                    if (generation != randomMovieRequestGeneration) return;
+                    randomMovieLoading = false;
+                    boolean refreshAgain = randomRefreshPending
+                        || !cacheKey.equals(server + "\n" + userId);
+                    randomRefreshPending = false;
+                    if (isFinishing() || !"Movie".equals(libraryType) || randomMovieStrip == null) {
+                        restoreRandomShuffleButton();
+                        return;
+                    }
+                    if (!cacheKey.equals(server + "\n" + userId)) {
+                        restoreRandomShuffleButton();
+                        if (randomMovieStrip.isAttachedToWindow())
+                            randomMovieStrip.post(this::refreshRandomMovies);
+                        return;
+                    }
+                    synchronized (RANDOM_MOVIE_CACHE_LOCK) {
+                        randomMovieCacheKey = cacheKey;
+                        randomMovieCacheJson = result.toString();
+                    }
+                    populateRandomMovieStrip(result);
+                    restoreRandomShuffleButton();
+                    if (refreshAgain && randomMovieStrip.isAttachedToWindow())
+                        randomMovieStrip.post(this::refreshRandomMovies);
                 });
-            } catch (Exception ignored) {
-                // Keep the library usable if the optional random shelf is unavailable.
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (generation != randomMovieRequestGeneration) return;
+                    randomMovieLoading = false;
+                    boolean refreshAgain = randomRefreshPending;
+                    randomRefreshPending = false;
+                    restoreRandomShuffleButton();
+                    if (randomMovieStrip != null && randomMovieStrip.getChildCount() == 0)
+                        showRandomMovieMessage("Gagal memuat film acak. Tekan ACAK untuk mencoba lagi.");
+                    if (refreshAgain && !isFinishing() && "Movie".equals(libraryType)
+                            && randomMovieStrip != null && randomMovieStrip.isAttachedToWindow())
+                        randomMovieStrip.post(this::refreshRandomMovies);
+                });
             }
         });
+    }
+
+    void restoreRandomShuffleButton() {
+        if (randomShuffleButton == null) return;
+        randomShuffleButton.setText("↻ ACAK");
+        randomShuffleButton.setEnabled(true);
+        randomShuffleButton.setAlpha(1f);
+    }
+
+    void populateRandomMovieStrip(JSONArray items) {
+        if (randomMovieStrip == null) return;
+        randomMovieStrip.removeAllViews();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        int shelfPosterWidth = landscapePhone() ? dp(118) : compactPhoneLayout() ? dp(92) : dp(104);
+        for (int i = 0; i < items.length() && seen.size() < 12; i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null) continue;
+            String id = item.optString("Id", "");
+            String name = item.optString("Name", "").trim();
+            if (id.isEmpty() || name.isEmpty() || !seen.add(id)) continue;
+            String year = item.isNull("ProductionYear") ? "" : item.optString("ProductionYear", "");
+
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(4), dp(4), dp(4), dp(8));
+            ImageView poster = new ImageView(this);
+            poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            poster.setBackground(PlayerUi.rounded(cardHi(), dp(8)));
+            card.addView(poster, new LinearLayout.LayoutParams(shelfPosterWidth, shelfPosterWidth * 3 / 2));
+            TextView caption = text(name + (year.isEmpty() ? "" : "\n" + year), 11);
+            caption.setMaxLines(2);
+            caption.setWidth(shelfPosterWidth);
+            card.addView(caption);
+            card.setFocusable(true);
+            card.setFocusableInTouchMode(false);
+            card.setClickable(true);
+            card.setOnClickListener(v -> openItemDetail(id, name));
+            randomMovieStrip.addView(card);
+
+            String imageKey = "jellyfin-shelf:" + server + ":" + id + "@240";
+            poster.setTag(imageKey);
+            android.graphics.Bitmap cached = PlayerUi.images.get(imageKey);
+            if (cached != null) {
+                poster.setImageBitmap(cached);
+            } else {
+                posterIo.execute(() -> {
+                    try {
+                        android.graphics.Bitmap bitmap = loadPrimaryImage(id, 240);
+                        if (bitmap == null) return;
+                        PlayerUi.images.put(imageKey, bitmap);
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && imageKey.equals(poster.getTag()))
+                                poster.setImageBitmap(bitmap);
+                        });
+                    } catch (Exception ignored) { }
+                });
+            }
+        }
+        if (randomMovieStrip.getChildCount() == 0)
+            showRandomMovieMessage("Tidak ada film yang bisa ditampilkan.");
     }
 
     void addHighlightRow(LinearLayout parent, String heading, JSONArray items, boolean withProgress) {
@@ -684,7 +813,7 @@ public final class JellyfinActivity extends Activity {
             long position = item.optJSONObject("UserData") == null ? 0 : item.optJSONObject("UserData").optLong("PlaybackPositionTicks");
             long duration = item.optLong("RunTimeTicks");
             LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(4), dp(4), dp(4), dp(8));
-            ImageView poster = new ImageView(this); poster.setScaleType(ImageView.ScaleType.CENTER_CROP); poster.setBackground(Home.rounded(cardHi(), dp(8)));
+            ImageView poster = new ImageView(this); poster.setScaleType(ImageView.ScaleType.CENTER_CROP); poster.setBackground(PlayerUi.rounded(cardHi(), dp(8)));
             int shelfPosterWidth = landscapePhone() ? dp(118) : compactPhoneLayout() ? dp(92) : dp(104);
             card.addView(poster, new LinearLayout.LayoutParams(shelfPosterWidth, shelfPosterWidth * 3 / 2));
             if (withProgress) {
@@ -692,7 +821,7 @@ public final class JellyfinActivity extends Activity {
                 progress.setMax(100); progress.setProgress(duration > 0 ? (int)Math.max(0, Math.min(100, position * 100L / duration)) : 0);
                 card.addView(progress, new LinearLayout.LayoutParams(shelfPosterWidth, dp(4)));
             }
-            TextView caption = text(name + (year.isEmpty() ? "" : "\\n" + year), 11); caption.setMaxLines(2); caption.setWidth(shelfPosterWidth); card.addView(caption);
+            TextView caption = text(name + (year.isEmpty() ? "" : "\n" + year), 11); caption.setMaxLines(2); caption.setWidth(shelfPosterWidth); card.addView(caption);
             card.setOnClickListener(v -> openItemDetail(id, name)); strip.addView(card);
             posterIo.execute(() -> {
                 try {
@@ -728,8 +857,8 @@ public final class JellyfinActivity extends Activity {
     void addPoster(String itemId, String title, String year, Runnable action) {
         final int generation = posterGeneration;
         if (posterRow == null || posterRow.getChildCount() >= posterColumns) { posterRow = new LinearLayout(this); posterRow.setOrientation(LinearLayout.HORIZONTAL); LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2); rowLp.bottomMargin = dp(8); list.addView(posterRow, rowLp); }
-        LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setGravity(Gravity.CENTER_HORIZONTAL); card.setPadding(dp(4), dp(4), dp(4), dp(6)); card.setBackground(Home.rounded(cardColor(), dp(10))); card.setClickable(true); card.setFocusable(true); card.setOnClickListener(v -> action.run());
-        ImageView poster = new ImageView(this); poster.setScaleType(ImageView.ScaleType.CENTER_CROP); poster.setBackground(Home.rounded(cardHi(), dp(8))); poster.setAdjustViewBounds(false); int screenWidth = getResources().getDisplayMetrics().widthPixels; int availableWidth = landscapePhone() || App.tv ? Math.min(screenWidth - dp(48), dp(1200)) : screenWidth - dp(20);
+        LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setGravity(Gravity.CENTER_HORIZONTAL); card.setPadding(dp(4), dp(4), dp(4), dp(6)); card.setBackground(PlayerUi.rounded(cardColor(), dp(10))); card.setClickable(true); card.setFocusable(true); card.setOnClickListener(v -> action.run());
+        ImageView poster = new ImageView(this); poster.setScaleType(ImageView.ScaleType.CENTER_CROP); poster.setBackground(PlayerUi.rounded(cardHi(), dp(8))); poster.setAdjustViewBounds(false); int screenWidth = getResources().getDisplayMetrics().widthPixels; int availableWidth = landscapePhone() || App.tv ? Math.min(screenWidth - dp(48), dp(1200)) : screenWidth - dp(20);
         int posterWidth = Math.max(dp(72), availableWidth / posterColumns - dp(14)); LinearLayout.LayoutParams imageLp = new LinearLayout.LayoutParams(-1, posterWidth * 3 / 2); card.addView(poster, imageLp);
         TextView label = text(title + (year.isEmpty() ? "" : "\n" + year), App.tv ? 13 : 11); label.setGravity(Gravity.CENTER); label.setMaxLines(2); label.setPadding(dp(2), dp(5), dp(2), dp(2)); card.addView(label, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(0, -2, 1); cardLp.setMargins(dp(3), 0, dp(3), 0); posterRow.addView(card, cardLp);
@@ -835,13 +964,17 @@ public final class JellyfinActivity extends Activity {
     }
 
     void addRow(String label, Runnable action) {
-        TextView row = text(label, 15); row.setBackground(Home.rounded(cardColor(), dp(12)));
+        TextView row = text(label, 15); row.setBackground(PlayerUi.rounded(cardColor(), dp(12)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = dp(7); list.addView(row, lp);
         if (action != null) { row.setFocusable(true); row.setClickable(true); row.setOnClickListener(v -> action.run()); }
     }
     @Override protected void onDestroy() {
         // Ignore any queued poster/UI callbacks from this Activity after rotation or exit.
-        requestGeneration++; detailGeneration++; posterGeneration++;
+        requestGeneration++; detailGeneration++; posterGeneration++; randomMovieRequestGeneration++;
+        randomMovieLoading = false;
+        randomRefreshPending = false;
+        randomMovieStrip = null;
+        randomShuffleButton = null;
         super.onDestroy();
     }
 

@@ -16,6 +16,7 @@ import javax.crypto.spec.GCMParameterSpec;
 /** Small Android-Keystore-backed store for account tokens. */
 final class SecretStore {
     private static final String PREFS = "secure_secrets";
+    // Keep this established alias: existing installs use it to decrypt their saved Jellyfin token.
     private static final String ALIAS = "StreamHub.Jellyfin.Token.v1";
     private static final int TAG_BITS = 128;
     private static final int MAX_SECRET_CHARS = 65536;

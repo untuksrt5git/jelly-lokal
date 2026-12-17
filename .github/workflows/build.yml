@@ -3,7 +3,7 @@ run-name: "Jelly Lokal — Android APK Validation"
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'chore/**', 'cleanup/**']
   pull_request:
   workflow_dispatch:
 
@@ -24,7 +24,7 @@ jobs:
           distribution: temurin
           java-version: "17"
           # This project does not publish Maven packages; never persist GITHUB_TOKEN in ~/.m2/settings.xml.
-          server-id: streamhub-no-publish
+          server-id: jellylokal-no-publish
           server-username: unused
           server-password: unused
 
@@ -35,14 +35,17 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-34" "build-tools;35.0.0" > /dev/null
 
-      - name: Test website control classification
-        run: node test/roles.test.mjs
-
-      - name: Test Nuvio network guard
+      - name: Test download network policy
         run: |
-          mkdir -p build/network-guard-test
-          javac -d build/network-guard-test src/me/champdev/weblock/NuvioNetworkGuard.java test/NuvioNetworkGuardTest.java
-          java -cp build/network-guard-test me.champdev.weblock.NuvioNetworkGuardTest
+          mkdir -p build/download-network-test
+          javac -d build/download-network-test src/me/champdev/weblock/DownloadNetworkPolicy.java test/DownloadNetworkPolicyTest.java
+          java -cp build/download-network-test me.champdev.weblock.DownloadNetworkPolicyTest
+
+      - name: Test media URL normalization
+        run: |
+          mkdir -p build/media-url-test
+          javac -d build/media-url-test src/me/champdev/weblock/MediaUrl.java test/MediaUrlTest.java
+          java -cp build/media-url-test me.champdev.weblock.MediaUrlTest
 
       - name: Test download header policy
         run: |
@@ -69,10 +72,10 @@ jobs:
           java -cp build/jellyfin-header-test me.champdev.weblock.JellyfinHeaderPolicyTest
 
       # Jelly Lokal is Jellyfin-only: WARP is not initialized or packaged.
-      # Pull-request builds are untrusted validation only. Never expose release
-      # signing secrets to PR code or PR-controlled workflow changes.
-      - name: Signing key (trusted events only)
-        if: github.event_name == 'push' && contains(fromJSON('["refs/heads/main","refs/heads/feature/streamhub-foundation","refs/heads/feature/github-website-sync","refs/heads/rebuild/streamhub-player"]'), github.ref)
+      # A permanent signing key is optional for this project's clean-install
+      # workflow. Never expose signing secrets to PR code.
+      - name: Optional release signing key (trusted events only)
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
@@ -86,7 +89,7 @@ jobs:
             test -s release.pass
             echo "Stable release signing key loaded."
           else
-            echo "::warning::KEYSTORE_B64 is not configured. This CI build uses a temporary signing key and cannot update-install over APKs signed by a different build."
+            echo "::warning::KEYSTORE_B64 is not configured. A temporary signing key will be generated; uninstall the existing Jelly Lokal app before installing this APK. Uninstalling removes app-private data."
           fi
 
       - name: Build

@@ -121,7 +121,7 @@ final class Downloads {
 
     /** Where files go: a folder under Download, Movies or Documents (shown in the file manager and the gallery). */
     static String folder() {
-        return App.prefs.getString("dlFolder", "Download/StreamHub");
+        return App.prefs.getString("dlFolder", "Download/Jelly Lokal");
     }
 
     /** The device's own storage as a path (/storage/emulated/0): what the folders below it are really called on disk. */
@@ -129,7 +129,7 @@ final class Downloads {
         return Environment.getExternalStorageDirectory().getAbsolutePath();
     }
 
-    /** The folder with its whole path, for the screen: /storage/emulated/0/Download/StreamHub/ */
+    /** The folder with its whole path, for the screen: /storage/emulated/0/Download/Jelly Lokal/ */
     static String folderPath() {
         return root() + "/" + folder().replaceAll("^/+|/+$", "") + "/";
     }
@@ -261,13 +261,13 @@ final class Downloads {
 
     /**
      * The file name without its extension, scene style: the words joined by dots, then the picture height and the app's mark
-     * (Crawlers.2024.1080p.StreamHub). Dots instead of spaces, nothing a file system dislikes.
+     * (Crawlers.2024.1080p.JellyLokal). Dots instead of spaces, nothing a file system dislikes.
      */
     static String fileBase(String name, int height) {
         String base = name == null ? "" : name.replaceAll("['\u2019`]", "").replaceAll("[^\\p{L}\\p{N}]+", ".").replaceAll("^\\.+|\\.+$", "");
         if (base.length() > 110) base = base.substring(0, 110).replaceAll("\\.+$", "");
         if (base.isEmpty()) base = "video";
-        return base + (height > 0 ? "." + height + "p" : "") + ".StreamHub";
+        return base + (height > 0 ? "." + height + "p" : "") + ".JellyLokal";
     }
 
     /** Adds the stream to the list and starts it (or queues it behind the ones running). `headers` is the player's JSON of request headers. */
@@ -280,7 +280,7 @@ final class Downloads {
         it.url = url;
         it.headers = headers == null || headers.isEmpty() ? "{}" : headers;
         it.created = System.currentTimeMillis();
-        it.kind = dash ? "dash" : Sniffer.path(url).toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv|webm|flv|avi|mov|m4v)") ? "file" : "hls";
+        it.kind = dash ? "dash" : MediaUrl.path(url).toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv|webm|flv|avi|mov|m4v)") ? "file" : "hls";
         items.add(0, it);
         version++;
         save();
@@ -405,7 +405,7 @@ final class Downloads {
             } else {
                 throw new IOException("HTTP " + code);
             }
-            Matcher m = Pattern.compile("\\.(mp4|mkv|webm|flv|avi|mov|m4v)$").matcher(Sniffer.path(it.url).toLowerCase(Locale.ROOT));
+            Matcher m = Pattern.compile("\\.(mp4|mkv|webm|flv|avi|mov|m4v)$").matcher(MediaUrl.path(it.url).toLowerCase(Locale.ROOT));
             it.ext = m.find() ? m.group(1) : "mp4";
             it.total = Math.max(len, 0);
             int n = ranges && len > 4L << 20 ? (int) Math.min(connections(), len >> 20) : 1;
@@ -1459,7 +1459,7 @@ final class Downloads {
     }
 
     private static void validateDownloadTarget(URL target) throws IOException {
-        try { NuvioNetworkGuard.validate(target); }
+        try { DownloadNetworkPolicy.validate(target); }
         catch (Exception blocked) { throw new IOException("Blocked unsafe download destination", blocked); }
     }
 
@@ -1475,7 +1475,9 @@ final class Downloads {
         URL original = current;
         for (int hop = 0; hop <= 5; hop++) {
             String cur = current.toString();
-            HttpURLConnection c = Warp.connect(cur, Warp.proxyFor(current.getHost()), 15000, 30000);
+            HttpURLConnection c = (HttpURLConnection) current.openConnection(java.net.Proxy.NO_PROXY);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(30000);
             c.setInstanceFollowRedirects(false);
             boolean sameAsOriginal = sameOrigin(original, current);
             try {
@@ -1592,16 +1594,16 @@ final class Downloads {
     static String safeName(String name) {
         String s = name == null ? "" : name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "").replaceAll("\\s+", " ").trim().replaceAll("^[.\\s]+|[.\\s]+$", "");
         if (s.length() > 120) s = s.substring(0, 120).trim();
-        return s.isEmpty() ? "StreamHub video" : s;
+        return s.isEmpty() ? "Jelly Lokal video" : s;
     }
 
     /** The file's extension as far as it is known before the download starts (an HLS stream is written as .ts, or .mp4 when it turns out to be fMP4). */
     static String expectedExt(String url, boolean dash) {
-        Matcher m = Pattern.compile("\\.(mp4|mkv|webm|flv|avi|mov|m4v)$").matcher(Sniffer.path(url).toLowerCase(Locale.ROOT));
+        Matcher m = Pattern.compile("\\.(mp4|mkv|webm|flv|avi|mov|m4v)$").matcher(MediaUrl.path(url).toLowerCase(Locale.ROOT));
         return m.find() ? m.group(1) : dash ? "mp4" : "ts";
     }
 
-    /** Where the file is, for the screen: /storage/emulated/0/Download/StreamHub/Name.ext (the name the system finally gave it). */
+    /** Where the file is, for the screen: /storage/emulated/0/Download/Jelly Lokal/Name.ext (the name the system finally gave it). */
     static String pathOf(Item it) {
         if (it.path.startsWith("/sdcard/")) it.path = root() + it.path.substring(7);   // an older entry: the real name of the same folder
         if (!it.path.isEmpty() || it.out.isEmpty()) return it.path;
@@ -1679,7 +1681,7 @@ final class Downloads {
                     Log.w(TAG, "folder " + rel, e);   // a folder the system does not allow: the app's own folder below
                 }
             }
-            File dir = new File(App.app.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "StreamHub");
+            File dir = new File(App.app.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Jelly Lokal");
             dir.mkdirs();
             File f = new File(dir, file);
             for (int n = 2; f.exists(); n++) f = new File(dir, it.name + " (" + n + ")." + it.ext);
