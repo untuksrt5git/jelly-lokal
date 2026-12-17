@@ -101,7 +101,7 @@ final class PlayerStats implements AnalyticsListener {
         Object m = p.getCurrentManifest();
         String kind = m == null ? "file" : m.getClass().getSimpleName().replace("Manifest", "").toUpperCase(Locale.ROOT);
         android.net.Uri uri = p.getCurrentMediaItem() == null || p.getCurrentMediaItem().localConfiguration == null ? null : p.getCurrentMediaItem().localConfiguration.uri;
-        s.append(kind).append(" | ").append(uri == null ? "?" : uri.getHost()).append(" | WARP ").append(Warp.state == Warp.State.ON ? "on" : "off").append('\n');
+        s.append(kind).append(" | ").append(uri == null ? "?" : uri.getHost()).append('\n');
         s.append(stateName(p.getPlaybackState())).append(p.isPlaying() ? " playing " : " paused ").append(trim(p.getPlaybackParameters().speed)).append("x | ")
             .append(p.isCurrentMediaItemLive() ? "live" : "not live").append('\n');
         long dur = p.getDuration();
