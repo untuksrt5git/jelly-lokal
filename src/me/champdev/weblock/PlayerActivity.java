@@ -797,7 +797,7 @@ public class PlayerActivity extends Activity {
         speedQuickRail.setOrientation(LinearLayout.VERTICAL);
         speedQuickRail.setGravity(Gravity.CENTER);
         speedQuickRail.setPadding(dp(4), dp(5), dp(4), dp(5));
-        speedQuickRail.setBackground(roundRect(0x9908101D, dp(16)));
+        speedQuickRail.setBackground(rounded(0x9908101D));
         for (float quickSpeed : QUICK_SPEEDS) {
             TextView speedButton = new TextView(this);
             speedButton.setText(speedLabel(quickSpeed));
@@ -1354,7 +1354,7 @@ public class PlayerActivity extends Activity {
             float value = (Float) button.getTag();
             boolean selected = Math.abs(active - value) < 0.01f;
             button.setTextColor(selected ? Color.BLACK : Color.WHITE);
-            button.setBackground(roundRect(selected ? Home.ACCENT : 0x6637465C, dp(10)));
+            button.setBackground(rounded(selected ? Home.ACCENT : 0x6637465C));
             button.setContentDescription("Playback speed " + speedLabel(value));
         }
     }
