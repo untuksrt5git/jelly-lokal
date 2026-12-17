@@ -33,7 +33,7 @@ javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath
 # Fail the build if the JS scanner Activity is not compiled into the APK.
 test -f build/classes/me/champdev/weblock/SiteScanActivity.class || { echo "ERROR: SiteScanActivity.class was not compiled"; exit 1; }
 $BT/d8 --lib "$JAR" --min-api 26 --output build $(find build/classes -name '*.class') $(ls libs/*.jar)
-mkdir -p build/lib && cp -R jni/* build/lib/
+# Jelly Lokal uses Media3/Jellyfin only; no torrent JNI libraries are packaged.
 
 pack() { # $1 = tv | android, $2 = manifest, $3 = output name
   mkdir -p build/flavor-$1 && echo $1 > build/flavor-$1/flavor
