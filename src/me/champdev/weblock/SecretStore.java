@@ -62,7 +62,8 @@ final class SecretStore {
     }
 
     static synchronized void remove(Context context, String name) {
+        // Logout must synchronously remove the ciphertext references before returning.
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(name + ".iv").remove(name + ".data").apply();
+                .remove(name + ".iv").remove(name + ".data").commit();
     }
 }
