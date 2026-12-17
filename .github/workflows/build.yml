@@ -121,7 +121,7 @@ jobs:
             echo "::error::Runner could not open the decoded keystore as PKCS12, JKS, or JCEKS."
             echo "Safe keytool diagnostics (no secret values):"
             for candidate in PKCS12 JKS JCEKS; do
-              detail=$(tail -n 2 "/tmp/keystore-$candidate.err" | tr '\\r\\n' ' ')
+              detail=$(tail -n 2 "/tmp/keystore-$candidate.err" | paste -sd ' ' -)
               echo "$candidate: $detail"
             done
             echo "Compare the decoded SHA-256 above with the local keystore file. If hashes match, re-enter the exact local keystore password in KEYSTORE_PASS."
