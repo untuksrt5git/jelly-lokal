@@ -64,7 +64,7 @@ public final class JellyfinPlayerActivity extends Activity {
     private TextView timelineCurrent, timelineTotal, playPauseButton;
     private boolean timelineDragging;
     private long pendingTimelineMs;
-    private TextView showControlsButton, scrubLabel, fullscreenButton;
+    private TextView showControlsButton, scrubLabel, fullscreenButton, fullscreenExitButton;
     private LinearLayout gestureIndicator;
     private TextView gestureIcon;
     private android.view.View gestureFill;
@@ -155,6 +155,7 @@ public final class JellyfinPlayerActivity extends Activity {
             rootView = root;
             lastOrientation = getResources().getConfiguration().orientation;
             root.setBackgroundColor(Color.BLACK);
+            root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> applyVideoFit());
             root.addView(surface, new FrameLayout.LayoutParams(-1, -1));
             root.addView(texture, new FrameLayout.LayoutParams(-1, -1));
             subtitleView = new SubtitleView(this);
@@ -311,6 +312,11 @@ public final class JellyfinPlayerActivity extends Activity {
             gestureIndicator.setVisibility(android.view.View.GONE);
             root.addView(gestureIndicator, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
+            fullscreenExitButton = action("EXIT FULLSCREEN", this::toggleFullscreen);
+            fullscreenExitButton.setVisibility(android.view.View.GONE);
+            FrameLayout.LayoutParams exitLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+            exitLp.setMargins(dp(10), dp(10), 0, 0);
+            root.addView(fullscreenExitButton, exitLp);
             showControlsButton = action("SHOW", this::showPlayerTabs);
             showControlsButton.setVisibility(android.view.View.GONE);
             FrameLayout.LayoutParams showLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
@@ -619,6 +625,7 @@ public final class JellyfinPlayerActivity extends Activity {
         applyImmersiveFullscreen();
         if (rootView == null) return;
         lastOrientation = newConfig.orientation;
+        rootView.post(this::applyVideoFit);
         // Re-anchor the restore chip after rotation. In portrait it sits lower,
         // clear of the status bar/notch and away from the top action row.
         if (showControlsButton != null) {
@@ -713,10 +720,12 @@ public final class JellyfinPlayerActivity extends Activity {
             // expand control. ZOOM fills the display without stretching the image.
             applyVideoFit();
             if (fullscreenButton != null) fullscreenButton.setText("Exit");
+            if (fullscreenExitButton != null) fullscreenExitButton.setVisibility(android.view.View.VISIBLE);
             setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         } else {
             applyVideoFit();
             if (fullscreenButton != null) fullscreenButton.setText("Full");
+            if (fullscreenExitButton != null) fullscreenExitButton.setVisibility(android.view.View.GONE);
             setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
         }
         applyImmersiveFullscreen();
