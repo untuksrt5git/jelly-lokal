@@ -87,6 +87,20 @@ public final class JellyfinPlayerActivity extends Activity {
     private boolean controlsHidden;
     private int lastOrientation = Configuration.ORIENTATION_UNDEFINED;
     private boolean scrubTracking, scrubActive;
+    // StreamHub gesture parity: double-tap skip and press-and-hold 2x forward / reverse.
+    private android.view.GestureDetector playerGestures;
+    private int holdingDirection;
+    private float heldPlaybackSpeed = 1f;
+    private long holdReversePosition;
+    private final Runnable holdReverseTick = new Runnable() {
+        @Override public void run() {
+            if (holdingDirection != -1 || player == null) return;
+            holdReversePosition = Math.max(0L, holdReversePosition - 500L);
+            StreamHubPlayerCore.seekTo(player, holdReversePosition);
+            updateTimeline();
+            if (holdReversePosition > 0L) main.postDelayed(this, 250L);
+        }
+    };
     private int gestureMode; // 0=undecided, 1=seek, 2=brightness, 3=volume
     private float gestureStartY, gestureStartValue;
     private AudioManager audioManager;
@@ -383,6 +397,30 @@ public final class JellyfinPlayerActivity extends Activity {
     }
 
     private boolean handleSeekGesture(android.view.View target, MotionEvent event) {
+        if (playerGestures == null) {
+            playerGestures = new android.view.GestureDetector(this,
+                new android.view.GestureDetector.SimpleOnGestureListener() {
+                    @Override public boolean onDown(MotionEvent e) { return true; }
+                    @Override public void onLongPress(MotionEvent e) {
+                        if (gestureMode != 0 || player == null || player.isCurrentMediaItemLive()) return;
+                        beginHoldPlayback(e.getX() >= target.getWidth() / 2f);
+                    }
+                    @Override public boolean onDoubleTap(MotionEvent e) {
+                        if (player == null || player.isCurrentMediaItemLive()) return true;
+                        float third = target.getWidth() / 3f;
+                        if (e.getX() < third) seekBy(-10000L);
+                        else if (e.getX() > 2f * third) seekBy(10000L);
+                        else togglePlayback();
+                        return true;
+                    }
+                });
+        }
+        playerGestures.onTouchEvent(event);
+        if (holdingDirection != 0) {
+            int heldAction = event.getActionMasked();
+            if (heldAction == MotionEvent.ACTION_UP || heldAction == MotionEvent.ACTION_CANCEL) endHoldPlayback();
+            return true;
+        }
         if (player == null || target == null) return false;
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
@@ -487,6 +525,36 @@ public final class JellyfinPlayerActivity extends Activity {
             return handled;
         }
         return scrubActive;
+    }
+
+
+    private void beginHoldPlayback(boolean forward) {
+        if (player == null || player.isCurrentMediaItemLive() || holdingDirection != 0) return;
+        holdingDirection = forward ? 1 : -1;
+        hidePlayerTabs();
+        if (forward) {
+            heldPlaybackSpeed = player.getPlaybackParameters().speed;
+            StreamHubPlayerCore.setSpeed(player, 2f);
+            scrubLabel.setText("2×  ▶▶");
+        } else {
+            holdReversePosition = Math.max(0L, player.getCurrentPosition());
+            scrubLabel.setText("◀◀  2×");
+            main.removeCallbacks(holdReverseTick);
+            main.post(holdReverseTick);
+        }
+        gestureIndicator.setVisibility(android.view.View.VISIBLE);
+        gestureIndicator.bringToFront();
+    }
+
+    private void endHoldPlayback() {
+        if (holdingDirection == 1 && player != null) {
+            StreamHubPlayerCore.setSpeed(player, heldPlaybackSpeed);
+            selectedPlaybackSpeed = heldPlaybackSpeed;
+            updatePlaybackSpeedButtons();
+        }
+        main.removeCallbacks(holdReverseTick);
+        holdingDirection = 0;
+        if (gestureIndicator != null) gestureIndicator.setVisibility(android.view.View.GONE);
     }
 
     private void updateMiniSeek() {
