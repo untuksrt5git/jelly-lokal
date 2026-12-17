@@ -11,7 +11,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
 
-    <application android:name="me.champdev.weblock.App" android:label="Jelly Lokal" android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner"
+    <application android:name="me.champdev.weblock.App" android:label="Jelly Lokal" android:icon="@mipmap/ic_launcher"
         android:theme="@style/AppTheme" android:usesCleartextTraffic="true"
         android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules"
         android:supportsRtl="true" android:extractNativeLibs="true">

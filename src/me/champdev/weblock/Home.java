@@ -55,31 +55,6 @@ public class Home extends Activity {
     static final Map<String, Long> failed = new java.util.concurrent.ConcurrentHashMap<>();   // address -> when it failed: not asked again for a while
     static final long IMAGE_DISK_MAX = 200L << 20;
 
-    private static final long JELLYFIN_RANDOM_TTL_MS = 30L * 60L * 1000L;
-    private static final long JELLYFIN_RANDOM_RETRY_MS = 2L * 60L * 1000L;
-    static final class JellyfinHomeMovie {
-        final String id, name, year;
-        JellyfinHomeMovie(String id, String name, String year) {
-            this.id = id; this.name = name; this.year = year;
-        }
-    }
-    static final class JellyfinRandomTarget {
-        final int generation;
-        final String cacheKey, server, token, userId;
-        final TextView heading;
-        final LinearLayout row;
-        JellyfinRandomTarget(int generation, String cacheKey, String server, String token, String userId,
-                             TextView heading, LinearLayout row) {
-            this.generation = generation; this.cacheKey = cacheKey; this.server = server;
-            this.token = token; this.userId = userId; this.heading = heading; this.row = row;
-        }
-    }
-    final List<JellyfinHomeMovie> jellyfinRandomMovies = new ArrayList<>();
-    final List<JellyfinRandomTarget> jellyfinRandomTargets = new ArrayList<>();
-    String jellyfinRandomCacheKey = "";
-    long jellyfinRandomLoadedAt;
-    boolean jellyfinRandomLoading;
-
     ScrollView page;
     LinearLayout col;
     static final int GREEN = 0xFF6EE7A0, AMBER = 0xFFFFC857;
@@ -543,7 +518,6 @@ public class Home extends Activity {
     void buildHome() {
         col.addView(homeIdentity(), new LinearLayout.LayoutParams(-1, -2));
         if (!Update.available().isEmpty()) col.addView(updateLine(Update.available()));
-        addJellyfinRandomMoviesRow();
 
         // Continue Watching now has its own navigation tab; Home stays focused on sites and discovery.
         // StreamHub starts with the websites the viewer chose, not a pre-filled catalog from another app.
@@ -641,169 +615,6 @@ public class Home extends Activity {
             col.addView(heading(App.t(R.string.home_my_list)));
             posterRow(row(), App.t(R.string.home_my_list), mine);
         }
-    }
-
-    /** A stable, session-cached horizontal shelf of random movies from the linked Jellyfin account. */
-    void addJellyfinRandomMoviesRow() {
-        android.content.SharedPreferences prefs = getSharedPreferences("jellyfin", MODE_PRIVATE);
-        String server = prefs.getString("server", "");
-        String userId = prefs.getString("userId", "");
-        String token = SecretStore.get(this, "jellyfin_token");
-        if (server == null || server.isEmpty() || userId == null || userId.isEmpty() || token.isEmpty()) return;
-
-        String cacheKey = server + "\n" + userId;
-        long now = android.os.SystemClock.elapsedRealtime();
-        if (cacheKey.equals(jellyfinRandomCacheKey) && jellyfinRandomLoadedAt > 0) {
-            long age = now - jellyfinRandomLoadedAt;
-            if (age < JELLYFIN_RANDOM_RETRY_MS && jellyfinRandomMovies.isEmpty()) return;
-            if (age < JELLYFIN_RANDOM_TTL_MS && !jellyfinRandomMovies.isEmpty()) {
-                col.addView(heading(App.t(R.string.home_jellyfin_random_movies)));
-                addJellyfinRandomMovieViews(jellyfinRandomMovies, server, token);
-                return;
-            }
-        }
-
-        TextView title = heading(App.t(R.string.home_jellyfin_random_movies));
-        col.addView(title);
-        LinearLayout posterStrip = row();
-        skeleton(posterStrip, posterW());
-        JellyfinRandomTarget target = new JellyfinRandomTarget(built, cacheKey, server, token, userId, title, posterStrip);
-        jellyfinRandomTargets.add(target);
-        if (!jellyfinRandomLoading) startJellyfinRandomMoviesRequest(target);
-    }
-
-    void startJellyfinRandomMoviesRequest(JellyfinRandomTarget target) {
-        jellyfinRandomLoading = true;
-        final String server = target.server, token = target.token, userId = target.userId;
-        final String requestKey = target.cacheKey;
-        final android.content.Context appContext = getApplicationContext();
-        App.io.execute(() -> {
-            List<JellyfinHomeMovie> found = new ArrayList<>();
-            boolean success = false;
-            try {
-                org.json.JSONArray items = JellyfinActivity.fetchRandomMovies(appContext, server, token, userId);
-                java.util.HashSet<String> seen = new java.util.HashSet<>();
-                for (int i = 0; i < items.length() && found.size() < 12; i++) {
-                    org.json.JSONObject item = items.optJSONObject(i);
-                    if (item == null) continue;
-                    String id = item.optString("Id", "");
-                    String name = item.optString("Name", "").trim();
-                    if (id.isEmpty() || name.isEmpty() || !seen.add(id)) continue;
-                    String year = item.isNull("ProductionYear") ? "" : item.optString("ProductionYear", "");
-                    found.add(new JellyfinHomeMovie(id, name, year));
-                }
-                success = true;
-            } catch (Exception ignored) { }
-
-            final List<JellyfinHomeMovie> result = found;
-            final boolean loaded = success;
-            App.main.post(() -> {
-                jellyfinRandomLoading = false;
-                jellyfinRandomLoadedAt = android.os.SystemClock.elapsedRealtime();
-                jellyfinRandomCacheKey = requestKey;
-                jellyfinRandomMovies.clear();
-                if (loaded) jellyfinRandomMovies.addAll(result);
-
-                List<JellyfinRandomTarget> targets = new ArrayList<>(jellyfinRandomTargets);
-                jellyfinRandomTargets.clear();
-                JellyfinRandomTarget nextRequest = null;
-                for (JellyfinRandomTarget pending : targets) {
-                    if (pending.generation != built || tab != 0 || pending.row.getParent() == null) continue;
-                    if (!requestKey.equals(pending.cacheKey)) {
-                        jellyfinRandomTargets.add(pending);
-                        if (nextRequest == null) nextRequest = pending;
-                        continue;
-                    }
-                    pending.row.removeAllViews();
-                    if (!loaded || result.isEmpty()) {
-                        col.removeView(pending.heading);
-                        View host = (View) pending.row.getParent();
-                        if (host.getParent() == col) col.removeView(host);
-                    } else {
-                        addJellyfinRandomMovieViews(pending.row, result, server, token);
-                    }
-                }
-                // If the account/server changed while the previous request was in flight,
-                // immediately start the newest visible Home shelf instead of leaving its skeleton.
-                if (nextRequest != null) startJellyfinRandomMoviesRequest(nextRequest);
-            });
-        });
-    }
-
-    void addJellyfinRandomMovieViews(List<JellyfinHomeMovie> movies, String server, String token) {
-        LinearLayout posterStrip = row();
-        addJellyfinRandomMovieViews(posterStrip, movies, server, token);
-    }
-
-    void addJellyfinRandomMovieViews(LinearLayout posterStrip, List<JellyfinHomeMovie> movies, String server, String token) {
-        posterStrip.removeAllViews();
-        int w = posterW();
-        for (JellyfinHomeMovie movie : movies) {
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setClipChildren(false);
-            card.setLayoutParams(cardParams(w, 0));
-
-            FrameLayout art = new FrameLayout(this);
-            art.setBackground(rounded(colorFor(movie.name), dp(10)));
-            art.setClipToOutline(true);
-            ImageView poster = new ImageView(this);
-            poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            art.addView(poster, new FrameLayout.LayoutParams(-1, -1));
-            String initial = movie.name.isEmpty() ? "?" : movie.name.substring(0, 1).toUpperCase(java.util.Locale.ROOT);
-            TextView placeholder = text(initial, sp(40, 30), 0x66FFFFFF, true);
-            placeholder.setGravity(Gravity.CENTER);
-            art.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
-            art.setContentDescription(movie.name);
-            art.setTag("jellyfin:" + movie.id);
-            focusable(art, dp(10));
-            art.setOnClickListener(v -> startActivity(new Intent(this, JellyfinActivity.class)
-                .putExtra("openItemId", movie.id).putExtra("openItemTitle", movie.name)));
-            card.addView(art, new LinearLayout.LayoutParams(-1, dp(w * 3 / 2)));
-
-            TextView caption = text(movie.name, sp(12, 11), TEXT, false);
-            caption.setSingleLine();
-            caption.setEllipsize(TextUtils.TruncateAt.END);
-            caption.setPadding(dp(2), u(8, 6), dp(2), 0);
-            card.addView(caption);
-            TextView year = text(movie.year, sp(11, 10), MUTED, false);
-            year.setPadding(dp(2), dp(1), dp(2), 0);
-            card.addView(year);
-            posterStrip.addView(card);
-            loadJellyfinHomePoster(poster, placeholder, movie.id, server, token, dp(w) * 2);
-        }
-    }
-
-    /** Load small Jellyfin posters through the same strict-origin helper as the Jellyfin library screen. */
-    void loadJellyfinHomePoster(ImageView into, View placeholder, String itemId, String server, String token, int maxWidth) {
-        String key = "jellyfin-home:" + server + ":" + itemId + "@" + maxWidth;
-        into.setTag(key);
-        Bitmap cached = images.get(key);
-        if (cached != null) {
-            into.setImageBitmap(cached);
-            placeholder.setVisibility(View.GONE);
-            return;
-        }
-        Runnable load = () -> {
-            final android.content.Context appContext = getApplicationContext();
-            imagePool.execute(() -> {
-                Bitmap bitmap = null;
-                try { bitmap = JellyfinActivity.loadPrimaryImage(appContext, server, token, itemId, maxWidth); }
-                catch (Exception ignored) { }
-                if (bitmap != null) images.put(key, bitmap);
-                final Bitmap result = bitmap;
-                App.main.post(() -> {
-                    if (result == null || !key.equals(into.getTag()) || !into.isAttachedToWindow()) return;
-                    into.setImageBitmap(result);
-                    placeholder.setVisibility(View.GONE);
-                });
-            });
-        };
-        // Reuse Home's visibility-aware image queue so posters far off-screen are not fetched at once.
-        if (lazyImages()) {
-            lazy.add(new Object[]{into, load});
-            if (lazy.size() == 1) into.post(this::checkLazy);
-        } else load.run();
     }
 
     TextView categoryChip(String label, boolean active) {

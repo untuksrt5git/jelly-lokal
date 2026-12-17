@@ -2,7 +2,6 @@ package me.champdev.weblock;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.Context;
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.text.InputType;
@@ -438,58 +437,14 @@ public final class JellyfinActivity extends Activity {
     }
 
     /** Random movie picks for Home. Keep this request on the configured Jellyfin origin and never follow redirects with credentials. */
-    static JSONArray fetchRandomMovies(Context context, String server, String token, String userId) throws Exception {
-        if (server == null || server.isEmpty() || token == null || token.isEmpty() || userId == null || userId.isEmpty())
-            throw new SecurityException("Jellyfin session is unavailable");
-        URL endpoint = new URL(server + "/Users/" + android.net.Uri.encode(userId)
-            + "/Items?Recursive=true&IncludeItemTypes=Movie&SortBy=Random&Limit=24&Fields=ProductionYear%2CRunTimeTicks%2CUserData");
-        JellyfinNetworkPolicy.validate(context, endpoint);
-        HttpURLConnection connection = (HttpURLConnection) JellyfinNetworkPolicy.openConnection(context, endpoint);
-        try {
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(9000);
-            connection.setReadTimeout(12000);
-            connection.setInstanceFollowRedirects(false);
-            connection.setRequestProperty("Accept", "application/json");
-            String authHeader = "MediaBrowser Client=\\\"Jelly Lokal\\\", Device=\\\"Android\\\", DeviceId=\\\"JellyLokal-Jellyfin-Android\\\", Version=\\\"1.0\\\"";
-            authHeader += ", Token=\\\"" + token + "\\\"";
-            connection.setRequestProperty("Authorization", authHeader);
-            int code = connection.getResponseCode();
-            if (code < 200 || code >= 300) {
-                if (code >= 300 && code < 400) throw new java.io.IOException("Jellyfin redirected the random movie request");
-                if (code == 401 || code == 403) throw new java.io.IOException("Jellyfin session rejected; sign in again");
-                throw new java.io.IOException("Jellyfin random movie request failed (HTTP " + code + ")");
-            }
-            long length = connection.getContentLengthLong();
-            if (length > 1024L * 1024L) throw new java.io.IOException("Jellyfin random movie response is too large");
-            try (InputStream in = connection.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                byte[] buffer = new byte[8192];
-                int count;
-                while ((count = in.read(buffer)) != -1) {
-                    if (out.size() + count > 1024 * 1024) throw new java.io.IOException("Jellyfin random movie response is too large");
-                    out.write(buffer, 0, count);
-                }
-                JSONObject response = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
-                JSONArray items = response.optJSONArray("Items");
-                return items == null ? new JSONArray() : items;
-            }
-        } finally {
-            connection.disconnect();
-        }
-    }
-
     /**
      * Fetch a poster without allowing Jellyfin credentials to follow an arbitrary
      * redirect. Same-origin redirects may retain the token; cross-origin redirects
      * are followed without credentials, and HTTPS is never downgraded.
      */
     android.graphics.Bitmap loadPrimaryImage(String itemId, int maxWidth) throws Exception {
-        return loadPrimaryImage(this, server, token, itemId, maxWidth);
-    }
-
-    static android.graphics.Bitmap loadPrimaryImage(Context context, String server, String token, String itemId, int maxWidth) throws Exception {
         URL origin = new URL(server);
-        JellyfinNetworkPolicy.validate(context, origin);
+        JellyfinNetworkPolicy.validate(this, origin);
         URL current = new URL(server + "/Items/" + android.net.Uri.encode(itemId)
             + "/Images/Primary?maxWidth=" + maxWidth);
         for (int hop = 0; hop <= 4; hop++) {
@@ -504,7 +459,7 @@ public final class JellyfinActivity extends Activity {
                 throw new SecurityException("Jellyfin image redirects must stay on the configured server origin");
             if ("https".equalsIgnoreCase(origin.getProtocol()) && !"https".equalsIgnoreCase(protocol))
                 throw new SecurityException("Jellyfin image redirect downgraded HTTPS");
-            HttpURLConnection conn = (HttpURLConnection) JellyfinNetworkPolicy.openConnection(context, current);
+            HttpURLConnection conn = (HttpURLConnection) JellyfinNetworkPolicy.openConnection(this, current);
             try {
                 conn.setConnectTimeout(9000);
                 conn.setReadTimeout(15000);
