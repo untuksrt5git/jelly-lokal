@@ -68,7 +68,6 @@ public class PlayerActivity extends Activity {
     // Where each stream was left, so Back to the page and "Play natively" again picks up there (until the app is closed)
     static final Map<String, Long> resume = new HashMap<>();
     // A server/quality switch happens on the page and starts a new stream: keep the position across it
-    static long carryMs, carryAt;
     static PlayerActivity current;   // active player, observed by legacy page callbacks
     static final int REQ_SUBTITLE = 8;
     static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.25f, 2.5f, 2.75f, 3f};
@@ -94,22 +93,15 @@ public class PlayerActivity extends Activity {
     LinearLayout chipRow, speedRow;
     final TextView[] speedButtons = new TextView[QUICK_SPEEDS.length];
     final List<LinearLayout> chips = new ArrayList<>();
-    LinearLayout chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipAudio, chipSubs, chipDownload, chipMore;
-    Catalog.Title seriesInfo;   // the series playing, with its episodes (for Episodes and Next)
+    LinearLayout chipRotate, chipEpisodes, chipQuality, chipAudio, chipSubs, chipDownload, chipMore;
     View panel;                 // the Episodes list, over the video
     boolean shelfOpen;          // the panel is the strip of cards along the bottom (the controls stay on with it)
-    TextView skipBtn;           // Skip intro / Skip recap / Next episode, over the picture
     TextView tip;               // the name of the button the remote is on (icons only otherwise)
     View tipFor;                // the button the label above is showing the name of
     final SpeechMeter meter = new SpeechMeter();   // how loud the dialogue is, every 0.1 s (subtitle auto-sync)
     List<long[]> syncCues;      // the downloaded subtitle file's lines, to line up with the speech
     int syncTries;
     long syncSet;               // the timing auto-sync last set (a different one means you set it yourself: then it stops)
-    List<Skips.Part> skips = new ArrayList<>();
-    final java.util.Set<Skips.Part> skipDone = new java.util.HashSet<>();   // skipped, or the next episode was refused by seeking back
-    Skips.Part skipShown;
-    boolean skipsAsked;
-    Skips.Part tail;            // the last 30 s, when no credits are known for this copy
     int cutTop, cutRight;       // the camera cutout's room at the top and right (the Episodes list keeps clear of it)
     String chipLayoutKey = "";
     LinearLayout topBar, bottomBar;      // padded for notches; the centre buttons stay centred
@@ -144,7 +136,6 @@ public class PlayerActivity extends Activity {
     final Runnable tick = new Runnable() {
         @Override public void run() {
             update();
-            checkSkip();
             if (++saveTicks >= 10) { saveTicks = 0; if (player != null && player.isPlaying()) savePosition(); }   // every 5 s: persist progress while playing
             // Retry session registration after transient network/server errors; do not spam the server.
             if (player != null && player.getPlaybackState() == Player.STATE_READY && player.isPlaying()
@@ -166,25 +157,13 @@ public class PlayerActivity extends Activity {
         return intent;
     }
 
-    /** More to Watch is isolated by playback origin: Jellyfin sessions only query their own server. */
+    /** Recommendations are available only for an active Jellyfin playback session. */
     void moreShelf() {
-        if (getIntent().hasExtra("jellyfinItemId")) {
-            jellyfinMoreShelf();
+        if (!getIntent().hasExtra("jellyfinItemId")) {
+            say("Recommendations are available during Jellyfin playback");
             return;
         }
-        String region = App.region();
-        List<Catalog.Title> hit = Catalog.languages(region).length > 0 ? Catalog.cached("movie", "local=" + region) : null;
-        if (hit == null || hit.isEmpty()) hit = Catalog.cached("movie", "genre=" + Catalog.NEW);
-        if (hit == null || hit.isEmpty()) hit = Catalog.cached("movie", "");
-        if (hit == null || hit.isEmpty()) {   // nothing on disk (a first run, or the lists ran out): ask, then open
-            say(App.t(R.string.home_loading));
-            App.io.execute(() -> {
-                List<Catalog.Title> got = Catalog.list("movie", "");
-                runOnUiThread(() -> { if (isFinishing()) return; if (got == null || got.isEmpty()) say(App.t(R.string.home_catalog_offline)); else moreShelf(got); });
-            });
-            return;
-        }
-        moreShelf(hit);
+        jellyfinMoreShelf();
     }
 
     /** Fetch recommendations from the connected Jellyfin server only; never consult the legacy online catalog here. */
@@ -336,18 +315,6 @@ public class PlayerActivity extends Activity {
                 if (connection != null) connection.disconnect();
             }
         });
-    }
-
-    void moreShelf(List<Catalog.Title> l) {
-        String playing = String.valueOf(getIntent().getStringExtra("imdb"));
-        List<Catalog.Title> list = new ArrayList<>();
-        for (Catalog.Title t : l) if (!t.id.equals(playing) && list.size() < 40) list.add(t);
-        shelf(App.t(R.string.player_more_watch), list.size(), 1, i -> new String[]{list.get(i).name, list.get(i).poster}, i -> {
-            Catalog.Title t = list.get(i);
-            startActivity(new Intent(this, TitleActivity.class).putExtra("id", t.id).putExtra("type", t.type).putExtra("name", t.name)
-                .putExtra("year", t.year).putExtra("poster", t.poster).putExtra("tmdb", t.tmdb));
-            finish();
-        }, -1);
     }
 
     /**
@@ -635,16 +602,8 @@ public class PlayerActivity extends Activity {
         title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         title.setSingleLine();
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        // A page's title carries the site name ("Game of Thrones | SiteName"): show just the title
         String shown = getIntent().getStringExtra("title");
-        if (getIntent().hasExtra("pageTitle")) {
-            String clean = History.cleanTitle(String.valueOf(getIntent().getStringExtra("pageTitle")), String.valueOf(getIntent().getStringExtra("site")));
-            if (!clean.isEmpty()) shown = clean;
-            // The show's own name when the page came from the catalog (a page title may be just the site's name)
-            WebActivity pg = WebActivity.active;
-            if (pg != null && pg.show != null && !pg.show.name.isEmpty() && !pg.show.name.equals("null")) shown = pg.show.name;
-        }
-        title.setText(shown);
+        title.setText(shown == null || shown.trim().isEmpty() ? "Video" : shown);
         titles.addView(title);
         epLine = new TextView(this);
         epLine.setTextColor(0xCCFFFFFF);
@@ -752,16 +711,12 @@ public class PlayerActivity extends Activity {
         chipRow.setClipChildren(false);
         chipRow.setClipToPadding(false);
         bar.setClipChildren(false);
-        chipPrev = chip(R.drawable.ic_p_prev, () -> { int[] n = episodeStep(-1); if (n != null) playEpisode(n[0], n[1]); });
-        chipNext = chip(R.drawable.ic_p_next, () -> { int[] n = episodeStep(1); if (n != null) playEpisode(n[0], n[1]); });
         chipQuality = chip(R.drawable.ic_p_quality, this::pickQuality);
         chipAudio = chip(R.drawable.ic_p_language, () -> pickTrack(player.getCurrentTracks(), C.TRACK_TYPE_AUDIO, App.t(R.string.player_audio), false));
-        chipDub = chip(R.drawable.ic_p_language, this::pickSubDub);
         chipEpisodes = chip(R.drawable.ic_p_episodes, () -> {
-            if (shelfOpen) { closePanel(); return; }   // pressed again: the strip closes
-            if (seriesInfo != null) episodesPanel(); else moreShelf();
+            if (shelfOpen) { closePanel(); return; }
+            moreShelf();
         });
-        chipServers = chip(R.drawable.ic_p_servers, () -> pickServer());
         chipSubs = chip(R.drawable.ic_p_subs, () -> pickTrack(player.getCurrentTracks(), C.TRACK_TYPE_TEXT, App.t(R.string.player_subtitles), true));
         chipDownload = chip(R.drawable.ic_download, this::confirmDownload);
         chipMore = chip(R.drawable.ic_p_tune, this::more);
@@ -782,34 +737,6 @@ public class PlayerActivity extends Activity {
         tip.setBackground(tbg);
         tip.setVisibility(View.GONE);
         overlay.addView(tip, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
-
-        // Skip intro / Skip recap / Next episode: bottom right, over the picture, also while the controls are hidden
-        skipBtn = new TextView(this);
-        skipBtn.setTextColor(Color.WHITE);
-        skipBtn.setTextSize(15);
-        skipBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        skipBtn.setPadding(dp(18), dp(9), dp(18), dp(9));
-        skipBtn.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_p_next, 0, 0, 0);
-        skipBtn.setCompoundDrawablePadding(dp(6));
-        skipBtn.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-        GradientDrawable sbg = new GradientDrawable(), sfocus = new GradientDrawable();   // the same faint dark backdrop as the play buttons, with a thin edge
-        sbg.setCornerRadius(dp(22));
-        sbg.setColor(0x73000000);
-        sbg.setStroke(dp(1), 0x59FFFFFF);
-        sfocus.setCornerRadius(dp(22));
-        sfocus.setColor(0x73000000);
-        sfocus.setStroke(dp(2), Color.WHITE);   // the remote is on it
-        android.graphics.drawable.StateListDrawable sstates = new android.graphics.drawable.StateListDrawable();
-        sstates.addState(new int[]{android.R.attr.state_focused}, sfocus);
-        sstates.addState(new int[0], sbg);
-        skipBtn.setBackground(sstates);
-        skipBtn.setFocusable(true);
-        skipBtn.setDefaultFocusHighlightEnabled(false);
-        skipBtn.setVisibility(View.GONE);
-        skipBtn.setOnClickListener(v -> pressSkip());
-        FrameLayout.LayoutParams skp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
-        skp.setMargins(0, 0, dp(24), dp(150));
-        root.addView(skipBtn, skp);
 
         // The debug overlay: monospace, a panel down the whole right edge, never takes a touch (the controls under it still work)
         debug = new TextView(this);
@@ -1267,10 +1194,6 @@ public class PlayerActivity extends Activity {
             if (c.hasFocus() || c.isFocused()) { focusedChip = c; break; }
         }
         Tracks t = player.getCurrentTracks();
-        WebActivity page = WebActivity.active;
-        String cur = "";
-        if (page != null) for (String[] v : page.servers.values()) if (!v[1].isEmpty()) cur = v[0];
-        show(chipServers, page != null && !page.servers.isEmpty(), cur.isEmpty() ? App.t(R.string.player_servers) : App.t(R.string.player_servers_now, cur));
         int video = 0, audio = 0, text = 0;
         String audioNow = "", textNow = null;
         for (Tracks.Group g : t.getGroups()) {
@@ -1286,12 +1209,7 @@ public class PlayerActivity extends Activity {
         androidx.media3.common.Format vf = player.getVideoFormat();
         float rate = vf != null && vf.frameRate > 0 ? vf.frameRate : measuredFps;
         String h = vf == null ? "" : qualityLabel(vf.height, rate);
-        String pq = "";
-        if (page != null) for (String[] v : page.qualities.values()) if (!v[1].isEmpty()) pq = v[0];
-        if (video <= 1 && page != null && !page.qualities.isEmpty()) {
-            // The page's own quality list
-            show(chipQuality, true, App.t(R.string.player_quality_now, pq.isEmpty() ? (h.isEmpty() ? App.t(R.string.player_auto) : h) : pq));
-        } else show(chipQuality, video > 1, App.t(R.string.player_quality_now, manual ? h : h.isEmpty() ? App.t(R.string.player_auto) : App.t(R.string.player_auto_quality, h)));
+        show(chipQuality, video > 1, App.t(R.string.player_quality_now, manual ? h : h.isEmpty() ? App.t(R.string.player_auto) : App.t(R.string.player_auto_quality, h)));
         show(chipAudio, audio > 1, App.t(R.string.player_audio_now, audioNow));
         boolean subsOn = textNow != null;
         String off = App.t(R.string.player_off);
@@ -1300,29 +1218,13 @@ public class PlayerActivity extends Activity {
         updateSpeedButtons();
         show(chipDownload, canDownload(), App.t(R.string.player_download));
         show(chipMore, true, App.t(R.string.player_more));
-        int[] next = episodeStep(1), prev = episodeStep(-1);
-        show(chipPrev, prev != null, prev != null ? App.t(R.string.player_prev_episode, prev[0], prev[1]) : "");
-        boolean movie = seriesInfo == null && !getIntent().hasExtra("mime");   // a movie: the same button offers other movies
-        show(chipEpisodes, seriesInfo != null || movie, App.t(movie ? R.string.player_more_watch : R.string.player_episodes));
-        show(chipNext, next != null, next != null ? App.t(R.string.player_next_episode, next[0], next[1]) : "");
-        String sd = subDubNow();
-        show(chipDub, subDub().size() >= 2, App.t(R.string.player_sub_dub, sd));
-        if (!sd.equals(chipDub.getTag())) {   // its icon says which: SUB or DUB (or the first letters of another, like HIN)
-            chipDub.setTag(sd);
-            ImageView img = (ImageView) chipDub.getChildAt(0);
-            img.setImageDrawable(badge(sd.isEmpty() ? "SUB" : sd.substring(0, Math.min(3, sd.length())).toUpperCase(Locale.ROOT)));
-            img.getLayoutParams().width = dp(30);
-            img.requestLayout();
-        }
-        // Under the title: the episode, then what is picked (quality, audio, Sub / Dub, subtitles, server)
+        show(chipEpisodes, getIntent().hasExtra("jellyfinItemId"), App.t(R.string.player_more_watch));
+        // Under the title: native quality, audio, subtitles and playback speed.
         List<String> info = new ArrayList<>();
         if (!epText.isEmpty()) info.add(epText);
-        String q = !pq.isEmpty() ? pq : h;
-        if (!q.isEmpty()) info.add(q);
-        if (audio > 1 && !audioNow.isEmpty()) info.add(audioNow);   // only when there is a choice ("Audio 1" says nothing)
-        if (subDub().size() >= 2) info.add(sd);
+        if (!h.isEmpty()) info.add(h);
+        if (audio > 1 && !audioNow.isEmpty()) info.add(audioNow);
         if (subsOn) info.add("CC " + textNow);
-        if (!cur.isEmpty()) info.add(cur);
         if (sp != 1f) info.add(speedLabel(sp));
         epLine.setText(String.join("  \u00B7  ", info));
         epLine.setVisibility(info.isEmpty() ? View.GONE : View.VISIBLE);
@@ -1361,13 +1263,14 @@ public class PlayerActivity extends Activity {
         for (LinearLayout c : chips) if (c.getVisibility() == View.VISIBLE) n++;
         int max = getResources().getDisplayMetrics().widthPixels - 2 * dp(24);
         int size = n == 0 ? dp(48) : Math.min(dp(48), max / n);
-        // Left: what moves between videos (Previous, Next, Episodes or Channels). Right: how this one plays (quality, audio, subtitles, More...)
-        List<LinearLayout> order = new ArrayList<>(java.util.Arrays.asList(chipPrev, chipNext, chipEpisodes));
+        // Jellyfin recommendations lead the row; native playback controls follow.
+        List<LinearLayout> order = new ArrayList<>();
+        order.add(chipEpisodes);
         for (LinearLayout c : chips) if (!order.contains(c)) order.add(c);
         for (int i = 0; i < order.size(); i++) {
             LinearLayout c = order.get(i);
             if (c.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) c.getParent()).removeView(c);
-            if (i == 3) chipRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));   // the gap between the two groups
+            if (i == 1 && chipEpisodes.getVisibility() == View.VISIBLE) chipRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
             if (c.getVisibility() == View.VISIBLE) chipRow.addView(c, new LinearLayout.LayoutParams(size, size));
         }
         if (had != null && chips.contains(had)) had.requestFocus();
@@ -1721,11 +1624,10 @@ public class PlayerActivity extends Activity {
                 }
                 if (s == Player.STATE_READY && getIntent().hasExtra("jellyfinItemId") && !jellyfinSessionStarted()) reportJellyfin("Playing");
                 spinner.setVisibility(s == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
-                if (s == Player.STATE_READY && !subsTried) { subsTried = true; autoSubs(); loadSkips(); }
+                if (s == Player.STATE_READY && !subsTried) { subsTried = true; autoSubs(); }
                 if (s == Player.STATE_ENDED) {
                     resume.remove(base);
-                    int[] n = episodeStep(1);
-                    if (n != null && !inPip) playEpisode(n[0], n[1]); else if (!inPip) finish();   // a series goes on with the next episode
+                    if (!inPip) finish();
                 }
                 update();
             }
@@ -1974,7 +1876,7 @@ public class PlayerActivity extends Activity {
                         ? "Lanjutkan di player situs" : "Salin kode", (dialog, which) -> {
                         String page = getIntent().getStringExtra("pageUrl");
                         if (page != null && !page.trim().isEmpty()) {
-                            // Return to the existing WebActivity, not a second browser tab.
+                            // Resume-in-page is an obsolete website-only fallback.
                             // It will release the site's player and ask its frame.js play routine
                             // to resume the embedded player in the same page/session.
                             Intent browserResume = new Intent().putExtra("streamhub_browser_resume", true);
@@ -1998,13 +1900,7 @@ public class PlayerActivity extends Activity {
         // (Continue watching), else where this very stream was left
         Long at = null;
         if (getIntent().hasExtra("jellyfinResumeMs")) at = Math.max(0, getIntent().getLongExtra("jellyfinResumeMs", 0));
-        if (at == null && !getIntent().hasExtra("mime")) {
-            long saved = History.position(getIntent().getStringExtra("site"), getIntent().getStringExtra("pageTitle"), getIntent().getStringExtra("pageUrl"));
-            if (saved > 0) at = saved;
-        }
         if (at == null) at = resume.get(base);
-        if (carryMs > 0 && SystemClock.elapsedRealtime() - carryAt < 45000) at = carryMs;
-        carryMs = 0;
         startedAt = at == null ? 0 : at;
         if (at != null && at > 10000) say(App.t(R.string.player_resumed_at, clock(at)));
         if (getIntent().hasExtra("jellyfinItemId") && at != null && at > 0) {
@@ -2015,8 +1911,6 @@ public class PlayerActivity extends Activity {
         else player.setMediaItem(item.build());
         player.prepare();
         player.play();
-        episodeLine();
-        loadSeries();
         showControls();
         App.main.post(tick);
         if (android.os.Build.VERSION.SDK_INT >= 33)
@@ -2310,7 +2204,7 @@ public class PlayerActivity extends Activity {
         if (!down) return super.dispatchKeyEvent(e);
         switch (k) {
             case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER:
-                if (r == 0) { if (skipBtn.getVisibility() == View.VISIBLE) pressSkip(); else toggle(); }   // the row has its own keys (inRow above)
+                if (r == 0) toggle();   // the row has its own keys (inRow above)
                 return true;
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: case KeyEvent.KEYCODE_SPACE:
                 if (r == 0) toggle();
@@ -2394,47 +2288,8 @@ public class PlayerActivity extends Activity {
         showControls();   // keep the controls available briefly after the explicit selection
     }
 
-    // The page's own server list, read from the page when the stream started
-    void pickServer() {
-        WebActivity page = WebActivity.active;
-        if (page == null) { pickFromPage(null, App.t(R.string.player_servers), App.t(R.string.player_no_servers)); return; }
-        pickFromPage(page.servers, App.t(R.string.player_servers), App.t(R.string.player_no_servers));
-    }
-
-    // Quality: the stream's own choices if it has several, else the page's quality list (a page that serves one playlist per quality)
     void pickQuality() {
-        WebActivity page = WebActivity.active;
-        if (page != null && !page.qualities.isEmpty() && countVideo(player.getCurrentTracks()) <= 1) pickFromPage(byHeight(page.qualities), App.t(R.string.player_quality), App.t(R.string.player_no_quality));
-        else pickVideo(player.getCurrentTracks());
-    }
-
-    /** A page's qualities highest first ("Auto" and other words on top): sites list them in whatever order their menu has right now. */
-    static Map<String, String[]> byHeight(Map<String, String[]> list) {
-        List<Map.Entry<String, String[]>> all = new ArrayList<>(list.entrySet());
-        all.sort((a, b) -> Integer.compare(height(b.getValue()[0]), height(a.getValue()[0])));
-        Map<String, String[]> out = new java.util.LinkedHashMap<>();
-        for (Map.Entry<String, String[]> e : all) out.put(e.getKey(), e.getValue());
-        return out;
-    }
-
-    static final java.util.regex.Pattern HEIGHT = java.util.regex.Pattern.compile("(\\d{3,4})p|\\b([48])K\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
-
-    static int height(String label) {
-        java.util.regex.Matcher m = HEIGHT.matcher(label);
-        return !m.find() ? Integer.MAX_VALUE : m.group(1) != null ? Integer.parseInt(m.group(1)) : m.group(2).equals("4") ? 2160 : 4320;
-    }
-
-    void pickFromPage(Map<String, String[]> list, String title, String none) {
-        WebActivity page = WebActivity.active;
-        if (page == null || list == null || list.isEmpty()) { say(none); return; }
-        List<String> keys = new ArrayList<>(list.keySet()), labels = new ArrayList<>();
-        for (String k : keys) labels.add(list.get(k)[0] + (list.get(k)[1].isEmpty() ? "" : "  \u2713"));
-        sheet(title, labels.toArray(new String[0]), (d, i) -> {
-            carryMs = player.getCurrentPosition();
-            carryAt = SystemClock.elapsedRealtime();
-            page.switchServer(keys.get(i));
-            finish();
-        });
+        pickVideo(player.getCurrentTracks());
     }
 
     static int countVideo(Tracks t) {
@@ -2933,16 +2788,8 @@ public class PlayerActivity extends Activity {
 
     /** The file name: "Movie (2024)", or "Show - S01E02 - Episode title" when the episode is known. */
     String downloadName() {
-        String show = title.getText().toString();
-        int[] pe = pageEpisode();
-        if (seriesInfo != null && pe != null) {
-            String ep = String.format(java.util.Locale.ROOT, "S%02dE%02d", pe[0], pe[1]), epTitle = "";
-            for (Catalog.Episode e : seriesInfo.episodes) if (e.season == pe[0] && e.number == pe[1]) epTitle = e.title;
-            return show + " - " + ep + (epTitle.isEmpty() ? "" : " - " + epTitle);
-        }
-        WebActivity page = WebActivity.active;
-        String year = page != null && page.show != null ? String.valueOf(page.show.year) : "";
-        return show + (year.matches("\\d{4}.*") ? " (" + year.substring(0, 4) + ")" : "");
+        String name = title == null ? "" : title.getText().toString();
+        return name == null || name.trim().isEmpty() ? "Video" : name.trim();
     }
 
     /**
@@ -2985,148 +2832,6 @@ public class PlayerActivity extends Activity {
         say(App.t(R.string.dl_added, it.name + "." + it.ext));
     }
 
-    // ---- Skip intro, recap and credits ----
-
-    /** Where the intro, recap and credits are (TheIntroDB, AniSkip), once the title is known. */
-    void loadSkips() {
-        WebActivity page = WebActivity.active;
-        Catalog.Title t = seriesInfo != null ? seriesInfo : page != null ? page.show : null;
-        if (t == null || skipsAsked || !getIntent().hasExtra("pageTitle")) return;
-        int[] pe = pageEpisode();
-        if (t.series() && pe == null) return;
-        skipsAsked = true;
-        App.io.execute(() -> {
-            if (t.tmdb.isEmpty() && t.id.startsWith("tt")) Catalog.fill(t);   // the catalog's detail page has the TMDB id
-            List<Skips.Part> found = Skips.find(t, pe == null ? 0 : pe[0], pe == null ? 0 : pe[1]);
-            runOnUiThread(() -> skips = found);
-        });
-    }
-
-    /**
-     * Every half second: in an intro or recap, offer to skip it; in the credits (or the next-episode preview), offer the next
-     * episode (only a press moves on), or to skip the credits when they don't run to the end.
-     */
-    void checkSkip() {
-        if (player == null || inPip) return;   // the small window is just the picture
-        long pos = player.getCurrentPosition(), dur = player.getDuration();
-        Skips.Part now = null;
-        int[] next = episodeStep(1);
-        if (dur > 0 && dur != C.TIME_UNSET && panel == null) {
-            for (Skips.Part p : skips) if (p.has(pos, dur) && !skipDone.contains(p)) { now = p; break; }
-            // No credits known inside this copy (none timed, or the site's cut is shorter): the last 30 s of an episode count
-            if (now == null && next != null && dur - pos < 30000) {
-                boolean known = false;
-                for (Skips.Part p : skips) if (p.closing() && p.usable(dur) && p.start < dur) known = true;
-                if (!known) {
-                    if (tail == null || tail.start != dur - 30000) tail = new Skips.Part("credits", dur - 30000, -1);
-                    if (!skipDone.contains(tail)) now = tail;
-                }
-            }
-        }
-        boolean end = now != null && now.closing();
-        if (now == null || (end && next == null && now.end < 0)) { skipShown = null; skipBtn.setVisibility(View.GONE); return; }
-        skipShown = now;
-        if (end && next != null) {
-            skipBtn.setText(App.t(R.string.player_next_episode, next[0], next[1]));
-        } else {
-            // Settings, Skip intros: an intro or recap goes by itself (credits still ask: they may hide a scene)
-            if (!end && App.prefs.getBoolean("autoSkip", false) && player.isPlaying()) {
-                skipShown = now;
-                pressSkip();
-                say(App.t(now.kind.equals("recap") ? R.string.player_skipped_recap : R.string.player_skipped_intro));
-                return;
-            }
-            skipBtn.setText(App.t(now.kind.equals("recap") ? R.string.player_skip_recap : end ? R.string.player_skip_credits : R.string.player_skip_intro));
-        }
-        if (skipBtn.getVisibility() != View.VISIBLE) {
-            skipBtn.setVisibility(View.VISIBLE);
-            if (!inRow() && panel == null) skipBtn.requestFocus();   // OK presses it
-        }
-    }
-
-    void pressSkip() {
-        Skips.Part p = skipShown;
-        if (p == null || player == null) return;
-        skipDone.add(p);
-        skipBtn.setVisibility(View.GONE);
-        int[] next = episodeStep(1);
-        if (p.closing() && next != null) { playEpisode(next[0], next[1]); return; }
-        // land after the intro, never a few seconds back in it (the usual seek snaps to the nearest key frame)
-        player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.NEXT_SYNC);
-        player.seekTo(p.end < 0 ? player.getDuration() : p.end);
-        player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC);
-    }
-
-    // ---- Episodes, Next, Sub / Dub ----
-
-    /** The series playing, with its episodes: the page's (opened from the catalog), else looked up by the page's title. Once, in the background. */
-    void loadSeries() {
-        WebActivity page = WebActivity.active;
-        if (page == null || seriesInfo != null || !getIntent().hasExtra("pageTitle")) return;
-        Catalog.Title known = page.show;
-        if (known != null && !known.series()) return;
-        if (known == null && pageEpisode() == null) return;   // a movie, or a page that doesn't say it is an episode
-        String name = History.cleanTitle(String.valueOf(getIntent().getStringExtra("pageTitle")), String.valueOf(getIntent().getStringExtra("site")));
-        App.io.execute(() -> {
-            Catalog.Title t = known;
-            if (t == null) {
-                String id = Subs.imdbFor(name.replaceAll("(?i)\\b(S\\d+\\s*E\\d+|season \\d+|episode \\d+)\\b.*", "").trim(), true);
-                if (id.isEmpty()) return;
-                t = new Catalog.Title();
-                t.id = id;
-                t.type = "series";
-                t.name = name;
-            }
-            if (t.episodes.isEmpty()) Catalog.fill(t);
-            Catalog.Title done = t;
-            runOnUiThread(() -> {
-                if (isFinishing() || done.episodes.isEmpty()) return;
-                seriesInfo = done;
-                if (page.show == null) page.show = done;
-                refreshChips();
-                loadSkips();
-            });
-        });
-    }
-
-    /** The episode after (dir 1) or before (dir -1) the one playing, by season then number; null at either end or when unknown. */
-    int[] episodeStep(int dir) {
-        int[] pe = pageEpisode();
-        if (seriesInfo == null || pe == null) return null;
-        long now = Math.max(1, pe[0]) * 100000L + pe[1], best = 0;
-        for (Catalog.Episode e : seriesInfo.episodes) {
-            long k = e.season * 100000L + e.number;
-            if ((k - now) * dir > 0 && (best == 0 || (k - best) * dir < 0)) best = k;
-        }
-        return best == 0 ? null : new int[]{(int) (best / 100000), (int) (best % 100000)};
-    }
-
-    /** Leave the player and let the page open that episode (WebActivity.openEpisode); its stream comes back here. */
-    void playEpisode(int season, int episode) {
-        WebActivity page = WebActivity.active;
-        if (page == null) { finish(); return; }
-        page.pendingEpisode = new int[]{season, episode};
-        Toast.makeText(this, App.t(R.string.player_season_episode, season, episode), Toast.LENGTH_SHORT).show();
-        finish();
-    }
-
-    int panelSeason;
-
-    /** A series' episodes in the same strip as channels and movies: every season in order (a window of them around the one playing). */
-    void episodesPanel() {
-        if (seriesInfo == null) return;
-        List<Catalog.Episode> all = seriesInfo.episodes;
-        int[] pe = pageEpisode();
-        int at = -1;
-        for (int i = 0; i < all.size(); i++) if (pe != null && all.get(i).season == Math.max(1, pe[0]) && all.get(i).number == pe[1]) at = i;
-        int from = Math.max(0, Math.min(Math.max(at, 0) - 20, all.size() - 60)), now = at;
-        List<Catalog.Episode> list = all.subList(from, Math.min(all.size(), from + 60));
-        shelf(App.t(R.string.player_episodes), list.size(), 2, i -> {
-            Catalog.Episode e = list.get(i);
-            return new String[]{"S" + e.season + " E" + e.number + (e.title.isEmpty() ? "" : "  " + e.title), e.thumb};
-        }, i -> { if (i != now - from) playEpisode(list.get(i).season, list.get(i).number); }, at - from);
-    }
-
     GradientDrawable pill(int color) {
         GradientDrawable d = new GradientDrawable();
         d.setCornerRadius(dp(18));
@@ -3162,62 +2867,6 @@ public class PlayerActivity extends Activity {
         bottomBar.setTranslationY(0);
         bottomBar.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0xCC000000}));
         if (shelfOpen) { shelfOpen = false; showControls(); }   // the controls were held open for the strip: their timer runs again
-    }
-
-    /** Sub / Dub: the page's own choice (a dropdown or toggle that frame.js found: label -> its key), else Sub and Dub by the site's address (key ""). */
-    Map<String, String> subDub() {
-        Map<String, String> out = new java.util.LinkedHashMap<>();
-        WebActivity page = WebActivity.active;
-        if (page == null) return out;
-        if (page.audios.size() >= 2) for (Map.Entry<String, String[]> e : page.audios.entrySet()) out.put(e.getValue()[0], e.getKey());
-        else if (page.show != null && page.show.anime && Sites.hasAudioLink(page.siteUrl) && pageEpisode() != null) {
-            out.put("Sub", "");
-            out.put("Dub", "");
-        }
-        return out;
-    }
-
-    /** The Sub / Dub playing: the page's selected one, else the one picked for this site before, else Sub. */
-    String subDubNow() {
-        WebActivity page = WebActivity.active;
-        if (page == null) return "";
-        for (String[] v : page.audios.values()) if (!v[1].isEmpty()) return v[0];
-        String want = App.prefs.getString("siteAudio:" + page.siteKey(), "");
-        return want.isEmpty() ? "Sub" : want;
-    }
-
-    /** One tap switches between two (Sub, Dub); more than two (Sub, Dub, Hindi) are listed. */
-    void pickSubDub() {
-        Map<String, String> m = subDub();
-        if (m.size() < 2) return;
-        List<String> labels = new ArrayList<>(m.keySet());
-        String now = subDubNow();
-        if (labels.size() == 2) {
-            String other = labels.get(labels.get(0).equalsIgnoreCase(now) ? 1 : 0);
-            switchSubDub(other, m.get(other));
-            return;
-        }
-        List<String> shown = new ArrayList<>();
-        for (String l : labels) shown.add(l + (l.equalsIgnoreCase(now) ? "  \u2713" : ""));
-        sheet(App.t(R.string.player_sub_dub, now), shown.toArray(new String[0]), (d, i) -> switchSubDub(labels.get(i), m.get(labels.get(i))));
-    }
-
-    void switchSubDub(String label, String key) {
-        WebActivity page = WebActivity.active;
-        if (page == null) return;
-        page.rememberAudio(label);
-        carryMs = player.getCurrentPosition();   // the same episode in the other language: carry on from here
-        carryAt = SystemClock.elapsedRealtime();
-        if (!key.isEmpty()) {
-            for (Map.Entry<String, String[]> e : page.audios.entrySet()) e.getValue()[1] = e.getKey().equals(key) ? "1" : "";   // the pick is now the one playing
-            page.switchServer(key);
-        }
-        else {
-            int[] pe = pageEpisode();
-            page.pendingEpisode = new int[]{Math.max(1, pe[0]), pe[1]};
-        }
-        say(label);
-        finish();
     }
 
     // ---- OpenSubtitles ----
@@ -3731,7 +3380,6 @@ public class PlayerActivity extends Activity {
         if (in) {
             closePanel();
             hideControls();
-            skipBtn.setVisibility(View.GONE);
             notice.setVisibility(View.GONE);
         } else if (offScreen) finishAndRemoveTask();   // the small window was closed: the video is done with
     }
@@ -3760,17 +3408,6 @@ public class PlayerActivity extends Activity {
         if (pos < 10000 && startedAt > 10000) return;
         if (dur != C.TIME_UNSET && !player.isCurrentMediaItemLive() && pos < dur - 30000) resume.put(base, pos); else resume.remove(base);
         if (getIntent().hasExtra("jellyfinItemId") && dur != C.TIME_UNSET && dur > 0 && !player.isCurrentMediaItemLive()) reportJellyfin("Progress");
-        if (dur != C.TIME_UNSET && dur > 0 && !player.isCurrentMediaItemLive()) {
-            Intent in = getIntent();
-            // Indexed website videos can carry a MIME extra too; that does not make them live TV.
-            // Record only when the caller supplied the page identity, so IPTV/channel playback stays out.
-            String site = in.getStringExtra("site"), siteUrl = in.getStringExtra("siteUrl");
-            String pageUrl = in.getStringExtra("pageUrl"), pageTitle = in.getStringExtra("pageTitle");
-            if (site != null && siteUrl != null && pageUrl != null && pageTitle != null) {
-                History.recordCatalogPlayback(site, siteUrl, pageUrl, pageTitle, in.getStringExtra("image"));
-                History.savePosition(site, pageTitle, pageUrl, pos, dur);
-            }
-        }
     }
 
     boolean jellyfinSessionStarted() {
