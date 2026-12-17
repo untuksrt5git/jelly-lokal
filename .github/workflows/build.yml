@@ -40,29 +40,6 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-34" "build-tools;35.0.0" > /dev/null
 
-      - name: Fetch jlibtorrent Android libraries
-        run: |
-          set -e
-          VERSION=2.0.12.9
-          BASE=https://dl.frostwire.com/maven/com/frostwire
-          mkdir -p libs jni/armeabi-v7a jni/arm64-v8a
-          curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fL "$BASE/jlibtorrent/$VERSION/jlibtorrent-$VERSION.jar" -o "libs/jlibtorrent-$VERSION.jar"
-          for ABI in arm arm64; do
-            ARTIFACT="jlibtorrent-android-$ABI"
-            curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fL "$BASE/$ARTIFACT/$VERSION/$ARTIFACT-$VERSION.jar" -o "libs/$ARTIFACT-$VERSION.jar"
-            case "$ABI" in arm) TARGET=armeabi-v7a ;; arm64) TARGET=arm64-v8a ;; esac
-            ENTRY=$(jar tf "libs/$ARTIFACT-$VERSION.jar" | grep -E "(^|/)libjlibtorrent[^/]*\\.so$" | grep "$ABI" | head -1)
-            if [ -z "$ENTRY" ]; then
-              echo "Native libjlibtorrent.so for $ABI was not found in $ARTIFACT"
-              jar tf "libs/$ARTIFACT-$VERSION.jar" | head -80
-              exit 1
-            fi
-            unzip -p "libs/$ARTIFACT-$VERSION.jar" "$ENTRY" > "jni/$TARGET/libjlibtorrent.so"
-            test -s "jni/$TARGET/libjlibtorrent.so"
-          done
-          echo "jlibtorrent native libraries:"
-          find jni -type f -ls
-
       - name: Test the WARP helper
         working-directory: warp
         run: go test ./...
