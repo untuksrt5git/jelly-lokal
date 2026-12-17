@@ -47,9 +47,10 @@ pack() { # $1 = tv | android, $2 = manifest, $3 = output name
   )
   $BT/zipalign -f -p 4 build/$1.apk build/$1-aligned.apk
   $BT/apksigner sign --ks release.jks --ks-pass file:release.pass --v4-signing-enabled false --out "$3" build/$1-aligned.apk
-  # Verify both manifest registration and the actual DEX class in every output APK.
-  "$BT/aapt" dump xmltree "$3" AndroidManifest.xml | grep -q 'me.champdev.weblock.SiteScanActivity' || { echo "ERROR: SiteScanActivity missing from APK manifest: $3"; exit 1; }
-  unzip -p "$3" classes.dex | strings | grep -q 'Lme/champdev/weblock/SiteScanActivity;' || { echo "ERROR: SiteScanActivity missing from APK DEX: $3"; exit 1; }
+  # Verify the Jellyfin launcher and the transplanted StreamHub player are registered.
+  "$BT/aapt" dump xmltree "$3" AndroidManifest.xml | grep -q 'me.champdev.weblock.JellyfinActivity' || { echo "ERROR: JellyfinActivity missing from APK manifest: $3"; exit 1; }
+  "$BT/aapt" dump xmltree "$3" AndroidManifest.xml | grep -q 'me.champdev.weblock.PlayerActivity' || { echo "ERROR: PlayerActivity missing from APK manifest: $3"; exit 1; }
+  if "$BT/aapt" dump xmltree "$3" AndroidManifest.xml | grep -q 'me.champdev.weblock.SiteScanActivity'; then echo "ERROR: StreamHub site scanner must not be registered in Jelly Lokal"; exit 1; fi
   echo "built $(pwd)/$3"
 }
 # The phone build has no TV launcher entry and no TV banner
