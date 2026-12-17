@@ -1285,11 +1285,11 @@ public class PlayerActivity extends Activity {
                 c.getSystemService(android.hardware.display.DisplayManager.class);
             android.view.Display display = dm == null ? null : dm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
             if (display != null) {
-                for (android.view.Display.Mode mode : display.getSupportedModes())
-                    screen = Math.max(screen, Math.min(mode.getPhysicalWidth(), mode.getPhysicalHeight()));
+                android.view.Display.Mode mode = display.getMode();
+                if (mode != null) screen = Math.max(mode.getPhysicalWidth(), mode.getPhysicalHeight());
             }
         } catch (RuntimeException ignored) { }
-        return screen > 0 ? screen : 1080;
+        return screen > 0 ? Math.min(screen, 2160) : 1080;
     }
 
     static int maxHeight(Context c) {
