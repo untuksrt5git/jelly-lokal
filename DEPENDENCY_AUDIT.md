@@ -179,3 +179,15 @@ This addendum supersedes earlier historical statements in this file that device 
 - PR Validation #289 for commit `b06e22d14ecdfcddf71b1109296bd3ca174966c0` completed successfully. CI compiled and packaged both APK variants, ran the configured focused policy tests, checked app labels/signatures, and verified the SHA-256 manifest.
 - The user reports that APK #289 was installed on the target device and the tested application/player flows work. This is user-reported physical-device validation, not a CI test. Screenshots were captured by the user but could not be uploaded to this PR; no screenshot evidence is stored in the repository.
 - Signing remains a release-readiness limitation. Main run #282 logged that `KEYSTORE_B64` is not configured and used a temporary signing key (certificate SHA-256 `0071A890ADA5D017DD4F653E6CBBF9A711E31B1915571236B026265F11FAE435`). PR #289 used a different temporary certificate (`D468B8770DCFF9312D6039DBB2F50F5092E0BA6E107AD3689B0FE8BEB9F6777B`). Unless a permanent keystore is configured in GitHub Actions Secrets as `KEYSTORE_B64` and `KEYSTORE_PASS`, later builds may have a different certificate and require another uninstall/reinstall. Do not describe the current workflow as providing stable upgrade signing.
+
+
+## Release signing verification — 2026-12-18
+
+This section supersedes earlier signing caveats above. Main Build #302 completed successfully on commit `2fb2d8db4414a3eeaedf12130007384a9bbf2ec1`:
+
+- The permanent PKCS12 keystore was verified on the runner with alias `weblock` and a `PrivateKeyEntry`.
+- Both Android and TV APKs were built, signature-verified, and matched against the SHA-256 manifest.
+- Both variants reported the same signing certificate SHA-256: `d9762fbe7f54033e1950faa4b200764ad7b1d6853cb37f4c8f3785c722e22f5a`.
+- Actions artifact `Jelly-Lokal-v1.0.0-302` was uploaded successfully.
+
+The installed Build #302 can therefore receive future updates built with the same preserved release keystore, provided the repository continues to use that key and Android's package/version update requirements are met.

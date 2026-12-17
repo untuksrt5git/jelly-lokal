@@ -27,10 +27,23 @@ if [ -e release.jks ] || [ -e release.pass ]; then
     echo "ERROR: incomplete signing key pair; restore both release.jks and release.pass before building." >&2
     exit 1
   fi
+  # apksigner reads the store password and private-key password as two lines.
+  # Upgrade legacy one-line password files by repeating the same password; never
+  # replace the keystore or change its password/signing identity.
+  PASS_LINES=$(awk 'END { print NR }' release.pass)
+  if [ "$PASS_LINES" -eq 1 ]; then
+    STORE_PASS=$(cat release.pass)
+    (umask 077; printf '%s\n%s\n' "$STORE_PASS" "$STORE_PASS" > release.pass.tmp)
+    mv release.pass.tmp release.pass
+  elif [ "$PASS_LINES" -ne 2 ]; then
+    echo "ERROR: release.pass must contain one legacy password line or two signing password lines." >&2
+    exit 1
+  fi
 else
-  (umask 077; openssl rand -hex 24 > release.pass)
+  STORE_PASS=$(openssl rand -hex 24)
+  (umask 077; printf '%s\n%s\n' "$STORE_PASS" "$STORE_PASS" > release.pass)
   keytool -genkeypair -keystore release.jks -storetype PKCS12 -alias weblock -keyalg RSA -keysize 4096 \
-    -validity 10000 -dname "CN=WebLock" -storepass "$(cat release.pass)" >/dev/null
+    -validity 10000 -dname "CN=WebLock" -storepass "$STORE_PASS" >/dev/null
   chmod 600 release.jks
 fi
 

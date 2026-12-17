@@ -2,12 +2,18 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="jellyfin.xml"/>
+        <!-- Download URLs and request headers may contain signed URLs or provider credentials. -->
+        <exclude domain="sharedpref" path="fmhyplay.xml"/>
+
         <exclude domain="sharedpref" path="secure_secrets.xml"/>
         <exclude domain="sharedpref" path="cast_security.xml"/>
         <exclude domain="sharedpref" path="cast_security_phone.xml"/>
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="jellyfin.xml"/>
+        <!-- Download URLs and request headers may contain signed URLs or provider credentials. -->
+        <exclude domain="sharedpref" path="fmhyplay.xml"/>
+
         <exclude domain="sharedpref" path="secure_secrets.xml"/>
         <exclude domain="sharedpref" path="cast_security.xml"/>
         <exclude domain="sharedpref" path="cast_security_phone.xml"/>
