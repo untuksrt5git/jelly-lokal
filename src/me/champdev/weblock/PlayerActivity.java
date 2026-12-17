@@ -17,7 +17,6 @@ import android.view.KeyEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowManager;
-import android.webkit.CookieManager;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -48,9 +47,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import org.json.JSONObject;
 
 import java.io.IOException;
-import java.net.Proxy;
-import java.net.ProxySelector;
-import java.net.SocketAddress;
 import java.net.URI;
 import java.net.URL;
 import java.net.HttpURLConnection;
@@ -85,7 +81,6 @@ public class PlayerActivity extends Activity {
     SeekBar seek;
     View controls;
     String base;
-    ProxySelector previousProxy;
     boolean dragging;
     long pending = -1; // where the last seek key press is heading; the real seek happens once the key rests
     float videoRatio;
@@ -118,7 +113,6 @@ public class PlayerActivity extends Activity {
     // Every video starts with the Settings defaults; the Audio button changes them for this video only
     int boost = boostDb();
     int voice = dialogLevel();
-    boolean subsTried;   // the remembered or automatic subtitles were looked at for this video
     MediaItem.Builder mediaItem;   // kept so an OpenSubtitles pick can be added to the playing stream
     List<MediaItem.SubtitleConfiguration> subList;
 
@@ -484,7 +478,6 @@ public class PlayerActivity extends Activity {
 
     private android.graphics.Typeface sinTypeface;
     private boolean sinFontAttempted, styledSinhala;
-    private int subtitleRequest;   // the newest subtitle download: an older one (or a retry of it) is dropped when you pick something else
 
     private void styleSubtitle(boolean sinhala) {
         if (sinhala && !sinFontAttempted) {
@@ -1213,7 +1206,7 @@ public class PlayerActivity extends Activity {
         show(chipAudio, audio > 1, App.t(R.string.player_audio_now, audioNow));
         boolean subsOn = textNow != null;
         String off = App.t(R.string.player_off);
-        show(chipSubs, text > 0 || canSearchSubs(), App.t(R.string.player_subs_now, subsOn ? textNow : off));
+        show(chipSubs, true, App.t(R.string.player_subs_now, subsOn ? textNow : off));
         float sp = player.getPlaybackParameters().speed;
         updateSpeedButtons();
         show(chipDownload, canDownload(), App.t(R.string.player_download));
@@ -1321,87 +1314,6 @@ public class PlayerActivity extends Activity {
         return controls.getVisibility() == View.VISIBLE && f != null && isRowButton(f);
     }
 
-    // The stream's own requests go through WARP like the page's did (and straight out for LAN or a site on the bypass list)
-    void routeThroughWarp() {
-        // Jellyfin uses its dedicated same-Wi-Fi transport; do not install or depend
-        // on the legacy global proxy for this playback session.
-        if (getIntent().hasExtra("jellyfinItemId")) return;
-        previousProxy = ProxySelector.getDefault();
-        final String jellyfinHost;
-        if (getIntent().hasExtra("jellyfinItemId")) {
-            String configured = getIntent().getStringExtra("jellyfinServer");
-            String host = "";
-            try { host = new URL(configured).getHost(); } catch (Exception ignored) { }
-            jellyfinHost = host.toLowerCase(Locale.ROOT);
-        } else jellyfinHost = "";
-        ProxySelector.setDefault(new ProxySelector() {
-            @Override public List<Proxy> select(URI uri) {
-                String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
-                // Jellyfin credentials are added to media URLs as api_key. Never send
-                // requests for the configured local server through the WARP proxy,
-                // including IPv6 or private DNS hostnames that proxyFor cannot classify.
-                if (!jellyfinHost.isEmpty() && host.equals(jellyfinHost))
-                    return Collections.singletonList(Proxy.NO_PROXY);
-                // LuluStream's tnmr.org CDN rejects the WARP egress with HTTP 403 in some cases,
-                // although its embed is playable in WebView. Request these media hosts directly.
-                if (host.equals("tnmr.org") || host.endsWith(".tnmr.org"))
-                    return Collections.singletonList(Proxy.NO_PROXY);
-                return Collections.singletonList(Warp.proxyFor(uri.getHost()));
-            }
-
-            @Override public void connectFailed(URI uri, SocketAddress a, IOException e) { }
-        });
-    }
-
-    static final class Unwrapped implements DataSource {
-        final DataSource up;
-        byte[] buf = new byte[0];   // the answer's first bytes, or the whole unpacked piece
-        int pos;
-        boolean whole;
-
-        Unwrapped(DataSource up) { this.up = up; }
-
-        @Override public long open(androidx.media3.datasource.DataSpec spec) throws IOException {
-            long length = up.open(spec);
-            byte[] head = new byte[Unpng.SIG.length];
-            int got = 0;
-            for (int r; got < head.length && (r = up.read(head, got, head.length - got)) > 0; ) got += r;
-            pos = 0;
-            whole = false;
-            buf = java.util.Arrays.copyOf(head, got);
-            if (!Unpng.png(head, got)) return length;
-            java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream(1 << 21);
-            all.write(head, 0, got);
-            byte[] chunk = new byte[1 << 16];
-            for (int r; all.size() < Unpng.MAX && (r = up.read(chunk, 0, chunk.length)) > 0; ) all.write(chunk, 0, r);
-            byte[] stream = Unpng.unwrap(all.toByteArray());
-            buf = stream != null ? stream : all.toByteArray();   // a real picture stays what it was
-            whole = true;
-            return buf.length;
-        }
-
-        @Override public int read(byte[] to, int offset, int length) throws IOException {
-            if (pos < buf.length) {
-                int n = Math.min(length, buf.length - pos);
-                System.arraycopy(buf, pos, to, offset, n);
-                pos += n;
-                return n;
-            }
-            return whole ? C.RESULT_END_OF_INPUT : up.read(to, offset, length);
-        }
-
-        @Override public void addTransferListener(androidx.media3.datasource.TransferListener l) { up.addTransferListener(l); }
-        @Override public android.net.Uri getUri() { return up.getUri(); }
-        @Override public Map<String, List<String>> getResponseHeaders() { return up.getResponseHeaders(); }
-        @Override public void close() throws IOException { buf = new byte[0]; up.close(); }
-    }
-
-
-    private static String safeHost(String address) {
-        try { return new URL(address).getHost(); }
-        catch (Exception ignored) { return "unknown"; }
-    }
-
     void startPlayer(String url) {
         if (getIntent().hasExtra("jellyfinItemId")) {
             try { JellyfinNetworkPolicy.validateMedia(this, getIntent().getStringExtra("jellyfinServer"), url); }
@@ -1410,77 +1322,47 @@ public class PlayerActivity extends Activity {
         // Media URLs and request headers may contain Jellyfin api_key values, cookies or
         // provider credentials. Never write either to logcat, even in debug builds.
         Log.i(TAG, "Starting playback; jellyfin=" + getIntent().hasExtra("jellyfinItemId"));
-        Map<String, String> headers = new HashMap<>();
-        String ua = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36";
-        try {
-            JSONObject h = new JSONObject(getIntent().getStringExtra("headers"));
-            for (java.util.Iterator<String> it = h.keys(); it.hasNext(); ) {
-                String k = it.next();
-                if (k.equalsIgnoreCase("User-Agent")) ua = h.getString(k); else headers.put(k, h.getString(k));
-            }
-        } catch (Exception ignored) { }
-        // Cookies must be looked up for EACH HLS resource host. An HLS playlist can live on
-        // virtuavixen.com while its .ts segments live on vv-video.b-cdn.net; sending the
-        // playlist host's Cookie header to the CDN can make it return an HTML/WAF response
-        // instead of MPEG-TS (Media3 then reports "Cannot find sync byte").
-        for (String key : new ArrayList<>(headers.keySet())) {
-            if (key.equalsIgnoreCase("Cookie")) headers.remove(key);
-        }
         final boolean jellyfinPlayback = getIntent().hasExtra("jellyfinItemId");
-        final String guardedJellyfinServer = getIntent().getStringExtra("jellyfinServer");
-        final String guardedJellyfinToken = SecretStore.get(this, "jellyfin_token");
-        // Do not put Jellyfin credentials in a reusable HTTP header: Media3's internal
-        // redirect handling can reuse custom headers on a different host. Add the token
-        // as a query parameter only after the resolver has verified the configured host.
-        if (jellyfinPlayback) {
-            for (String key : new ArrayList<>(headers.keySet())) {
-                if (key.equalsIgnoreCase("X-Emby-Token")
-                        || key.equalsIgnoreCase("Authorization")
-                        || key.equalsIgnoreCase("Cookie")) headers.remove(key);
+        if (!jellyfinPlayback) {
+            String scheme = Uri.parse(url == null ? "" : url).getScheme();
+            if (!"file".equalsIgnoreCase(scheme) && !"content".equalsIgnoreCase(scheme)) {
+                say("Jelly Lokal hanya memutar stream Jellyfin atau file lokal.");
+                finish();
+                return;
             }
         }
-        // Both Jellyfin and ordinary public streams use transports that validate
-        // each redirect before opening the next socket. Jellyfin is stricter:
-        // same configured origin + active Wi-Fi only, with its token kept in a header.
-        DataSource.Factory web = jellyfinPlayback
-            ? new JellyfinHttpDataSource.Factory(PlayerActivity.this, guardedJellyfinServer, guardedJellyfinToken)
-            : new PublicMediaDataSource.Factory(PlayerActivity.this, ua, headers);
-        // Media3 may follow HTTP redirects inside DefaultHttpDataSource. Validate the
-        // effective response URI after open as well, before any bytes are handed to the decoder.
-        // Combined with the pre-request resolver above, this blocks redirect escapes for
-        // Jellyfin and prevents ordinary streams from reaching private/LAN destinations.
-        DataSource.Factory guardedWeb = () -> new DataSource() {
-            final DataSource upstream = web.createDataSource();
-            @Override public long open(androidx.media3.datasource.DataSpec spec) throws IOException {
-                long length = upstream.open(spec);
-                android.net.Uri effective = upstream.getUri();
-                try {
-                    if (effective == null) throw new SecurityException("Missing effective media URL");
-                    if (jellyfinPlayback) JellyfinNetworkPolicy.validateMedia(PlayerActivity.this,
-                        guardedJellyfinServer, effective.toString());
-                    else NuvioNetworkGuard.validate(new URL(effective.toString()));
-                    return length;
-                } catch (Exception blocked) {
-                    try { upstream.close(); } catch (Exception ignored) { }
-                    throw new IOException("Media redirect was blocked by Jelly Lokal network policy", blocked);
+        DataSource.Factory data;
+        if (jellyfinPlayback) {
+            final String guardedJellyfinServer = getIntent().getStringExtra("jellyfinServer");
+            final String guardedJellyfinToken = SecretStore.get(this, "jellyfin_token");
+            DataSource.Factory web = new JellyfinHttpDataSource.Factory(PlayerActivity.this, guardedJellyfinServer, guardedJellyfinToken);
+            DataSource.Factory guardedWeb = () -> new DataSource() {
+                final DataSource upstream = web.createDataSource();
+                @Override public long open(androidx.media3.datasource.DataSpec spec) throws IOException {
+                    long length = upstream.open(spec);
+                    android.net.Uri effective = upstream.getUri();
+                    try {
+                        if (effective == null) throw new SecurityException("Missing effective media URL");
+                        JellyfinNetworkPolicy.validateMedia(PlayerActivity.this, guardedJellyfinServer, effective.toString());
+                        return length;
+                    } catch (Exception blocked) {
+                        try { upstream.close(); } catch (Exception ignored) { }
+                        throw new IOException("Jellyfin media redirect was blocked by network policy", blocked);
+                    }
                 }
-            }
-            @Override public int read(byte[] buffer, int offset, int length) throws IOException {
-                return upstream.read(buffer, offset, length);
-            }
-            @Override public android.net.Uri getUri() { return upstream.getUri(); }
-            @Override public Map<String, List<String>> getResponseHeaders() { return upstream.getResponseHeaders(); }
-            @Override public void addTransferListener(androidx.media3.datasource.TransferListener listener) {
-                upstream.addTransferListener(listener);
-            }
-            @Override public void close() throws IOException { upstream.close(); }
-        };
-        // Keep legacy PNG-wrapped media transport compatibility: some sites wrap video chunks as PNG images.
-        DataSource.Factory pieces = () -> new Unwrapped(guardedWeb.createDataSource());
-        DataSource.Factory data = new androidx.media3.datasource.DefaultDataSource.Factory(this, pieces);   // downloaded subtitles are local files
-
-        // Local downloads may supply a file MIME; Jellyfin streams use the dedicated network/source metadata path.
-        String mediaPath = Sniffer.path(url).toLowerCase(Locale.ROOT);
+                @Override public int read(byte[] buffer, int offset, int length) throws IOException { return upstream.read(buffer, offset, length); }
+                @Override public android.net.Uri getUri() { return upstream.getUri(); }
+                @Override public Map<String, List<String>> getResponseHeaders() { return upstream.getResponseHeaders(); }
+                @Override public void addTransferListener(androidx.media3.datasource.TransferListener listener) { upstream.addTransferListener(listener); }
+                @Override public void close() throws IOException { upstream.close(); }
+            };
+            data = new androidx.media3.datasource.DefaultDataSource.Factory(this, guardedWeb);
+        } else {
+            data = new androidx.media3.datasource.DefaultDataSource.Factory(this);
+        }
+        String mediaPath = Uri.parse(url == null ? "" : url).getPath();
+        if (mediaPath == null) mediaPath = "";
+        mediaPath = mediaPath.toLowerCase(Locale.ROOT);
         String declaredMime = getIntent().hasExtra("contentMime") ? getIntent().getStringExtra("contentMime")
             : getIntent().hasExtra("mime") ? getIntent().getStringExtra("mime") : "";
         if (declaredMime == null) declaredMime = "";
@@ -1546,33 +1428,6 @@ public class PlayerActivity extends Activity {
             if (!lang.equals("und")) config.setLanguage(lang);
             subs.add(config.build());
         }
-        List<String> found = getIntent().getStringArrayListExtra("subs");
-        JSONObject pageSubLabels, pageSubFormats, pageSubLanguages;
-        try { pageSubLabels = new JSONObject(String.valueOf(getIntent().getStringExtra("subLabels"))); }
-        catch (org.json.JSONException e) { pageSubLabels = new JSONObject(); }
-        try { pageSubFormats = new JSONObject(String.valueOf(getIntent().getStringExtra("subFormats"))); }
-        catch (org.json.JSONException e) { pageSubFormats = new JSONObject(); }
-        try { pageSubLanguages = new JSONObject(String.valueOf(getIntent().getStringExtra("subLanguages"))); }
-        catch (org.json.JSONException e) { pageSubLanguages = new JSONObject(); }
-        for (int i = 0; found != null && i < found.size(); i++) {
-            String s = found.get(i), pageLabel = pageSubLabels.optString(s);
-            String subPath = Sniffer.path(s).toLowerCase(Locale.ROOT);
-            String declaredFormat = pageSubFormats.optString(s,"").toLowerCase(Locale.ROOT);
-            String subMime = declaredFormat.contains("ass") || declaredFormat.contains("ssa") || subPath.endsWith(".ass") || subPath.endsWith(".ssa")
-                ? MimeTypes.TEXT_SSA
-                : declaredFormat.contains("subrip") || declaredFormat.equals("srt") || declaredFormat.contains("x-srt") || subPath.endsWith(".srt")
-                    ? MimeTypes.APPLICATION_SUBRIP
-                    : declaredFormat.contains("vtt") || declaredFormat.contains("webvtt") || subPath.endsWith(".vtt")
-                        ? MimeTypes.TEXT_VTT : MimeTypes.APPLICATION_SUBRIP;
-            String subLang = pageSubLanguages.optString(s,"");
-            // Keep remote tracks as a fallback. The preferred path downloads and sniffs the actual bytes below,
-            // so extensionless URLs and servers with misleading Content-Type headers still work.
-            MediaItem.SubtitleConfiguration.Builder subConfig = new MediaItem.SubtitleConfiguration.Builder(Uri.parse(s))
-                .setId("addon-inline-" + i).setMimeType(subMime)
-                .setLabel(pageLabel.isEmpty() ? App.t(R.string.player_subs_file, i + 1, fileName(s)) : pageLabel);
-            if (!subLang.isEmpty()) subConfig.setLanguage(subLang);
-            subs.add(subConfig.build());
-        }
         item.setSubtitleConfigurations(subs);
 
         // The subtitle renderer sees the clock moved by the Timing setting: an earlier clock shows subtitles later, a later one earlier
@@ -1624,7 +1479,7 @@ public class PlayerActivity extends Activity {
                 }
                 if (s == Player.STATE_READY && getIntent().hasExtra("jellyfinItemId") && !jellyfinSessionStarted()) reportJellyfin("Playing");
                 spinner.setVisibility(s == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
-                if (s == Player.STATE_READY && !subsTried) { subsTried = true; autoSubs(); }
+
                 if (s == Player.STATE_ENDED) {
                     resume.remove(base);
                     if (!inPip) finish();
@@ -1690,103 +1545,7 @@ public class PlayerActivity extends Activity {
             @Override public void onCues(CueGroup group) { showCues(group); }
 
             @Override public void onPlayerError(PlaybackException e) {
-                // Some Nuvio providers expose an extension-labeled endpoint whose bytes are not
-                // a valid MP4/known container. Fall back once to the legacy embedded WebView
-                // media controls instead of leaving the user at an unsupported-container error.
-                if ("ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED".equals(e.getErrorCodeName())
-                    && getIntent().getBooleanExtra("nuvio_stream", false)
-                    && !getIntent().getBooleanExtra("nuvio_web_fallback", false)) {
-                    try {
-                        Map<String,String> fallbackHeaders = new HashMap<>();
-                        JSONObject h = new JSONObject(getIntent().getStringExtra("headers"));
-                        for (java.util.Iterator<String> it = h.keys(); it.hasNext();) {
-                            String k = it.next();
-                            fallbackHeaders.put(k, h.optString(k, ""));
-                        }
-                        startActivity(NuvioResolverActivity.openDirectMedia(PlayerActivity.this,
-                            getIntent().getStringExtra("url"), fallbackHeaders, String.valueOf(title.getText())));
-                        finish();
-                        return;
-                    } catch (Exception fallbackError) {
-                        Log.w(TAG, "Nuvio WebView fallback failed", fallbackError);
-                    }
-                }
-                // Stremio-like source failover: a valid-looking scraper URL can still be
-                // rejected by its CDN (403/404/5xx). Try the next distinct HTTP source
-                // returned for this title, preserving that source's own headers and MIME.
-                String playbackErrorCode = e.getErrorCodeName();
-                boolean nuvioHttpFailure = "ERROR_CODE_IO_BAD_HTTP_STATUS".equals(playbackErrorCode);
-                boolean nuvioNetworkFailure = "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED".equals(playbackErrorCode)
-                    || "ERROR_CODE_IO_UNSPECIFIED".equals(playbackErrorCode);
-                if (getIntent().getBooleanExtra("nuvio_stream", false)
-                    && (nuvioHttpFailure || nuvioNetworkFailure)) {
-                    try {
-                        int failedStatus = -1;
-                        boolean dnsFailure = false;
-                        String failedHost = android.net.Uri.parse(getIntent().getStringExtra("url")).getHost();
-                        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-                            if (cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
-                                androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException http =
-                                    (androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) cause;
-                                failedStatus = http.responseCode;
-                                if (http.dataSpec != null && http.dataSpec.uri != null)
-                                    failedHost = http.dataSpec.uri.getHost();
-                                break;
-                            }
-                            if (cause instanceof java.net.UnknownHostException) dnsFailure = true;
-                        }
-                        org.json.JSONArray alternatives = new org.json.JSONArray(
-                            getIntent().getStringExtra("nuvio_fallbacks"));
-                        JSONObject next = null;
-                        org.json.JSONArray remaining = new org.json.JSONArray();
-                        for (int n = 0; n < alternatives.length(); n++) {
-                            JSONObject candidate = alternatives.getJSONObject(n);
-                            String candidateUrl = candidate.optString("url", "");
-                            String candidateHost = android.net.Uri.parse(candidateUrl).getHost();
-                            // DNS failure, rate limiting, or a failed CONNECT tunnel means this
-                            // host is not a useful retry target. Move directly to a different host.
-                            if ((dnsFailure || failedStatus == 429 || failedStatus == 502)
-                                && failedHost != null && !failedHost.isEmpty()
-                                && failedHost.equalsIgnoreCase(candidateHost)) continue;
-                            if (next == null) next = candidate;
-                            else remaining.put(candidate);
-                        }
-                        if (next != null) {
-                            JSONObject nextHeaders = next.optJSONObject("headers");
-                            Map<String,String> requestHeaders = new HashMap<>();
-                            if (nextHeaders != null) {
-                                for (java.util.Iterator<String> it = nextHeaders.keys(); it.hasNext();) {
-                                    String key = it.next();
-                                    requestHeaders.put(key, nextHeaders.optString(key, ""));
-                                }
-                            }
-                            String nextUrl = next.optString("url", "");
-                            if (!nextUrl.isEmpty()) {
-                                String nextTitle = next.optString("title", "Sumber Nuvio berikutnya");
-                                android.content.Intent retry = PlayerActivity.open(PlayerActivity.this,
-                                    nextUrl, next.optString("mime", ""), requestHeaders,
-                                    new ArrayList<String>(), nextTitle)
-                                    .putExtra("addon_stream", true).putExtra("nuvio_stream", true)
-                                    .putExtra("nuvio_provider", next.optString("provider", "Nuvio"))
-                                    .putExtra("nuvio_fallbacks", remaining.toString());
-                                String notice = dnsFailure
-                                    ? "DNS host sumber gagal. Mencoba host sumber lain…"
-                                    : failedStatus == 429
-                                        ? "Server membatasi sumber ini (HTTP 429). Mencoba host lain…"
-                                        : nuvioHttpFailure
-                                            ? "Sumber ditolak server. Mencoba sumber Nuvio berikutnya…"
-                                            : "Koneksi sumber gagal. Mencoba host Nuvio lain…";
-                                Toast.makeText(PlayerActivity.this, notice, Toast.LENGTH_LONG).show();
-                                startActivity(retry);
-                                finish();
-                                return;
-                            }
-                        }
-                    } catch (Exception fallbackError) {
-                        Log.w(TAG, "Nuvio source failover unavailable (" + fallbackError.getClass().getSimpleName() + ")");
-                    }
-                }
-                Log.w(TAG, "playback error code=" + e.getErrorCodeName() + " addon=" + getIntent().getBooleanExtra("addon_stream", false));
+                Log.w(TAG, "playback error code=" + e.getErrorCodeName());
                 // which request failed and how: the answer's status, its address and what was sent with it
                 for (Throwable c = e.getCause(); c != null; c = c.getCause()) {
                     if (c instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
@@ -1803,7 +1562,6 @@ public class PlayerActivity extends Activity {
                 }
                 // Keep the failure code visible and selectable. A short Toast was disappearing or
                 // getting clipped before users could read the Media3 error on streaming pages.
-                String[] failedRequestUrl = { getIntent().getStringExtra("url") };
                 String code = e.getErrorCodeName();
                 StringBuilder detail = new StringBuilder(code == null ? "PLAYBACK_ERROR" : code);
                 Throwable root = e;
@@ -1819,7 +1577,6 @@ public class PlayerActivity extends Activity {
                             detail.append("\\nServer membatasi jumlah permintaan (rate limit). Ini bukan kesalahan format video; tunggu pembatasan server berakhir atau gunakan sumber dari host lain.");
                         }
                         if (http.dataSpec != null && http.dataSpec.uri != null) {
-                            failedRequestUrl[0] = http.dataSpec.uri.toString();
                             detail.append("\\nHost: ").append(http.dataSpec.uri.getHost());
                         }
                         break;
@@ -1833,28 +1590,7 @@ public class PlayerActivity extends Activity {
                 errorText.setTextIsSelectable(true);
                 errorText.setTextSize(16);
                 errorBox.addView(errorText, new LinearLayout.LayoutParams(-1, -2));
-                if (getIntent().getBooleanExtra("nuvio_stream", false)) {
-                    TextView copyUrl = new TextView(PlayerActivity.this);
-                    copyUrl.setText("⧉  SALIN URL SUMBER NUVIO");
-                    copyUrl.setTextColor(0xFFFFFFFF);
-                    copyUrl.setTextSize(14);
-                    copyUrl.setGravity(Gravity.CENTER);
-                    copyUrl.setPadding(18, 18, 18, 18);
-                    copyUrl.setBackground(PlayerUi.rounded(0xFF18553B, 18));
-                    LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(-1, -2);
-                    copyLp.topMargin = 18;
-                    errorBox.addView(copyUrl, copyLp);
-                    copyUrl.setOnClickListener(v -> {
-                        String copy = failedRequestUrl[0];
-                        if (copy == null || copy.trim().isEmpty()) copy = getIntent().getStringExtra("url");
-                        android.content.ClipboardManager clipboard =
-                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                        if (clipboard != null && copy != null) {
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Nuvio source URL", copy));
-                            Toast.makeText(PlayerActivity.this, "URL sumber Nuvio disalin", Toast.LENGTH_LONG).show();
-                        }
-                    });
-                }
+
                 new AlertDialog.Builder(PlayerActivity.this)
                     .setTitle("Jelly Lokal tidak bisa memutar")
                     .setView(errorBox)
@@ -1869,26 +1605,6 @@ public class PlayerActivity extends Activity {
                             android.content.ClipData.newPlainText("Jelly Lokal playback error", detail.toString()));
                         Toast.makeText(PlayerActivity.this, "Kode error disalin", Toast.LENGTH_SHORT).show();
                         setResult(RESULT_CANCELED);
-                        finish();
-                    })
-                    .setNeutralButton(getIntent().getStringExtra("pageUrl") != null
-                        && !getIntent().getStringExtra("pageUrl").trim().isEmpty()
-                        ? "Lanjutkan di player situs" : "Salin kode", (dialog, which) -> {
-                        String page = getIntent().getStringExtra("pageUrl");
-                        if (page != null && !page.trim().isEmpty()) {
-                            // Resume-in-page is an obsolete website-only fallback.
-                            // It will release the site's player and ask its frame.js play routine
-                            // to resume the embedded player in the same page/session.
-                            Intent browserResume = new Intent().putExtra("streamhub_browser_resume", true);
-                            setResult(RESULT_CANCELED, browserResume);
-                        } else {
-                            android.content.ClipboardManager clipboard =
-                                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                            if (clipboard != null) clipboard.setPrimaryClip(
-                                android.content.ClipData.newPlainText("Jelly Lokal playback error", detail.toString()));
-                            Toast.makeText(PlayerActivity.this, "Kode error disalin", Toast.LENGTH_SHORT).show();
-                            setResult(RESULT_CANCELED);
-                        }
                         finish();
                     })
                     .setCancelable(false)
@@ -2066,7 +1782,7 @@ public class PlayerActivity extends Activity {
     }
 
     static String fileName(String url) {
-        String p = Sniffer.path(url);
+        String p = Uri.parse(url).getPath();
         return p.substring(p.lastIndexOf('/') + 1);
     }
 
@@ -2569,22 +2285,13 @@ public class PlayerActivity extends Activity {
         boolean upload = type == C.TRACK_TYPE_TEXT;
         int uploadAt = upload ? labels.size() : -1;
         if (upload) labels.add("Pilih file subtitle dari perangkat");
-        boolean search = type == C.TRACK_TYPE_TEXT && canSearchSubs();
         if (labels.isEmpty() || (canOff && labels.size() == 1 && !upload)) { say(App.t(type == C.TRACK_TYPE_TEXT ? R.string.player_no_subs : R.string.player_no_audio)); return; }
-        int searchAt = search ? labels.size() : -1;
-        if (search) labels.add(App.t(R.string.player_search_subs));
         int positionAt = type == C.TRACK_TYPE_TEXT ? labels.size() : -1;
         if (positionAt >= 0) labels.add(App.t(R.string.home_tab_settings));   // size, position, color, background, timing
         sheet(name, labels.toArray(new String[0]), (d, i) -> {
-            if (i == uploadAt) { subtitleRequest++; chooseSubtitleFile(); return; }
-            if (i == searchAt) { searchSubs(); return; }
+            if (i == uploadAt) { chooseSubtitleFile(); return; }
             if (i == positionAt) { subtitleStyle(); return; }
             // Off keeps a file or track picked before from coming back; a track of the stream replaces a file; either way the next resume does the same
-            if (type == C.TRACK_TYPE_TEXT) subtitleRequest++;
-            if (type == C.TRACK_TYPE_TEXT) for (String k : subKeys(false)) {
-                Subs.remember(k, null);
-                Subs.rememberTrack(k, picks.get(i) == null ? null : langs.get(i), plain.get(i), nums.get(i));
-            }
             androidx.media3.common.TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(type);
             if (picks.get(i) == null) b.setTrackTypeDisabled(type, true); else b.setTrackTypeDisabled(type, false).addOverride(picks.get(i));
             player.setTrackSelectionParameters(b.build());
@@ -2616,11 +2323,8 @@ public class PlayerActivity extends Activity {
     /** {season, episode} of what is playing: what the page's URL or title say, else what the catalog screen passed; null for a movie. */
     int[] pageEpisode() {
         Intent in = getIntent();
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("S(\\d+) E(\\d+)|E(\\d+)")
-            .matcher(History.episode(String.valueOf(in.getStringExtra("pageUrl")), String.valueOf(in.getStringExtra("pageTitle"))));
-        if (m.find()) return new int[]{m.group(1) != null ? Integer.parseInt(m.group(1)) : 1, Integer.parseInt(m.group(1) != null ? m.group(2) : m.group(3))};
-        int s = in.getIntExtra("season", 0), e = in.getIntExtra("episode", 0);
-        return s > 0 || e > 0 ? new int[]{s, e} : null;
+        int season = in.getIntExtra("season", 0), episode = in.getIntExtra("episode", 0);
+        return season > 0 || episode > 0 ? new int[]{season, episode} : null;
     }
 
     String epText = "";   // "Season 1 · Episode 3", first on the line under the title
@@ -2869,445 +2573,6 @@ public class PlayerActivity extends Activity {
         if (shelfOpen) { shelfOpen = false; showControls(); }   // the controls were held open for the strip: their timer runs again
     }
 
-    // ---- OpenSubtitles ----
-
-    /** Only for a page's movie or episode, never a live channel. */
-    boolean canSearchSubs() {
-        return getIntent().hasExtra("pageTitle") && player != null && !player.isCurrentMediaItemLive();
-    }
-
-    /** Search: pick a language (the one picked last, the device's and English first), then a file in it. */
-    void searchSubs() {
-        List<String> codes = Subs.languages(), names = new ArrayList<>();
-        for (String c : codes) names.add(Subs.language(c));
-        sheet(App.t(R.string.player_subs_language), names.toArray(new String[0]), (d, i) -> {
-                say(App.t(R.string.player_searching_subs));
-                findSubs(codes.get(i), found -> pickRelease(codes.get(i), found), true);
-            });
-    }
-
-    /** The files in one language for what is playing go to `then` (main thread) when there are any; `loud` says why when there are none. */
-    void findSubs(String lang, java.util.function.Consumer<List<Subs.Sub>> then, boolean loud) {
-        Intent in = getIntent();
-        String imdb = in.getStringExtra("imdb"), title = History.cleanTitle(String.valueOf(in.getStringExtra("pageTitle")), String.valueOf(in.getStringExtra("site")));
-        // The page's own URL/title say which episode is playing (the site may have moved on from the one picked in the catalog)
-        int[] pe = pageEpisode();
-        final int s = pe == null ? 0 : Math.max(1, pe[0]), e = pe == null ? 0 : pe[1];
-        final boolean needsEpisode = in.getBooleanExtra("series", false) && pe == null;
-        App.io.execute(() -> {
-            String id = needsEpisode ? "" : imdb == null || !imdb.startsWith("tt") ? Subs.imdbFor(title, s > 0) : imdb;
-            List<Subs.Sub> found = id.isEmpty() ? null : Subs.search(id, s, e, lang);
-            runOnUiThread(() -> {
-                if (isFinishing() || player == null) return;
-                if (found == null) { if (loud) say(App.t(needsEpisode ? R.string.player_open_episode : R.string.player_not_on_opensubs)); }
-                else if (found.isEmpty()) { if (loud) say(App.t(R.string.player_no_subs_lang, Subs.language(lang))); }
-                else then.accept(found);
-            });
-        });
-    }
-
-    void pickRelease(String lang, List<Subs.Sub> found) {
-        List<Subs.Sub> files = found.subList(0, Math.min(60, found.size()));
-        List<String> names = new ArrayList<>();
-        for (Subs.Sub f : files) names.add(f.release + (f.hearingImpaired ? "  \u00B7  CC" : "") + (f.source.equals("OpenSubtitles") ? "" : "  \u00B7  " + f.source));
-        sheet(App.t(R.string.player_pick_release, Subs.language(lang)), names.toArray(new String[0]), (d, j) -> {
-                for (String k : subKeys(false)) { Subs.remember(k, files.get(j)); Subs.rememberTrack(k, null, "", 0); }   // the file replaces a track picked before
-                addSubtitle(files.get(j));
-            });
-    }
-
-    /** Which movie or episode is playing, to remember its subtitle file: IMDb id (else the page's title), plus season and episode. Null for an episode we can't tell. */
-    List<String> subKeys(boolean older) {
-        Intent in = getIntent();
-        List<String> keys = new ArrayList<>();
-        int[] pe = pageEpisode();
-        if (pe == null && in.getBooleanExtra("series", false)) return keys;
-        String tail = pe == null ? "" : ":" + pe[0] + ":" + pe[1], site = String.valueOf(in.getStringExtra("site")), raw = String.valueOf(in.getStringExtra("pageTitle"));
-        String imdb = in.getStringExtra("imdb");
-        boolean hasImdb = imdb != null && !imdb.isEmpty() && !imdb.equals("null");
-        if (hasImdb) keys.add(imdb + tail);
-        String title = History.same(History.titleOf(raw, site));
-        if (!title.isEmpty()) keys.add("t:" + title + tail);
-        if (older && !hasImdb) keys.add(History.cleanTitle(raw, site).toLowerCase(Locale.ROOT) + tail);   // how earlier versions filed a title without an IMDb id
-        return keys;
-    }
-
-    /** The stream's own subtitle track picked for this video before: the same language and name, else the same place in the list; false when none fits. */
-    boolean restoreTrack(JSONObject r) {
-        String want = androidx.media3.common.util.Util.normalizeLanguageCode(r.optString("lang")), label = r.optString("label");
-        int idx = r.optInt("index"), n = 0, score = 0, bestT = -1;
-        Tracks.Group best = null;
-        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
-            if (g.getType() != C.TRACK_TYPE_TEXT) continue;
-            for (int t = 0; t < g.length; t++) {
-                if (!g.isTrackSupported(t)) continue;
-                androidx.media3.common.Format f = g.getTrackFormat(t);
-                n++;
-                int sc = (!want.isEmpty() && f.language != null && androidx.media3.common.util.Util.normalizeLanguageCode(f.language).equals(want) ? 2 : 0)
-                    + (labelOf(f, R.string.player_subs_n, n).equals(label) ? 2 : 0) + (n == idx ? 1 : 0);
-                if (sc > score) { score = sc; best = g; bestT = t; }
-            }
-        }
-        if (best == null || score < 2) return false;   // neither the language nor the name matches: leave it off
-        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            .clearOverridesOfType(C.TRACK_TYPE_TEXT).addOverride(new TrackSelectionOverride(best.getMediaTrackGroup(), bestT)).build());
-        say(App.t(R.string.player_subs_lang, labelOf(best.getTrackFormat(bestT), R.string.player_subs_n, n)));
-        return true;
-    }
-
-    /** At the start: the file picked for this video before; else, with Auto subtitles on, the stream's own track or OpenSubtitles' first file in your language. */
-    void autoSubs() {
-        // Stremio inline subtitles often have extensionless URLs or require request headers.
-        // Fetch them to a local UTF-8 file and detect the real format before Media3 parses them.
-        // Website pages and Stremio add-ons both hand inline subtitle URLs to this player.
-        // Download and verify those tracks first (VTT/SRT/ASS), rather than leaving a remote
-        // configuration that may fail on CDN cookies, Referer requirements or wrong MIME types.
-        ArrayList<String> inlineSubs = getIntent().getStringArrayListExtra("subs");
-        if (inlineSubs != null && !inlineSubs.isEmpty()) {
-            fetchAddonSubtitleTracks(++subtitleRequest);
-            return;
-        }
-        if (!canSearchSubs()) return;
-        Subs.Sub kept = null;
-        JSONObject track = null;
-        for (String k : subKeys(true)) {
-            if (kept == null) kept = Subs.remembered(k);
-            if (track == null) track = Subs.rememberedTrack(k);
-        }
-        // A pick found under one key is filed under the others too: opened from the catalog or from Continue watching, it is the same video
-        if (kept != null) { for (String k : subKeys(false)) Subs.remember(k, kept); addSubtitle(kept); return; }
-        if (track != null) {
-            for (String k : subKeys(false)) Subs.rememberTrack(k, track.optString("lang"), track.optString("label"), track.optInt("index"));
-            if (restoreTrack(track)) return;
-        }
-        if (!Subs.auto()) return;
-        String lang = Subs.preferred(), want = androidx.media3.common.util.Util.normalizeLanguageCode(lang);
-        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
-            if (g.getType() != C.TRACK_TYPE_TEXT) continue;
-            for (int t = 0; t < g.length; t++) {
-                String l = g.getTrackFormat(t).language;
-                if (!g.isTrackSupported(t) || l == null || !androidx.media3.common.util.Util.normalizeLanguageCode(l).equals(want)) continue;
-                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                    .addOverride(new TrackSelectionOverride(g.getMediaTrackGroup(), t)).build());
-                say(App.t(R.string.player_subs_lang, Subs.language(lang)));
-                return;
-            }
-        }
-        findSubs(lang, found -> addSubtitle(found.get(0)), false);   // the most downloaded file in your language
-    }
-
-    /**
-     * Download every inline website/Stremio subtitle, inspect its bytes (SRT/VTT/ASS, including gzip/zip),
-     * and replace remote configurations with verified local UTF-8 tracks.
-     */
-    private void fetchAddonSubtitleTracks(int request) {
-        ArrayList<String> urls = getIntent().getStringArrayListExtra("subs");
-        if (urls == null || urls.isEmpty()) return;
-        JSONObject labels, languages, perUrlHeaders;
-        try { labels = new JSONObject(String.valueOf(getIntent().getStringExtra("subLabels"))); }
-        catch (Exception e) { labels = new JSONObject(); }
-        try { languages = new JSONObject(String.valueOf(getIntent().getStringExtra("subLanguages"))); }
-        catch (Exception e) { languages = new JSONObject(); }
-        try { perUrlHeaders = new JSONObject(String.valueOf(getIntent().getStringExtra("subHeaders"))); }
-        catch (Exception e) { perUrlHeaders = new JSONObject(); }
-        final JSONObject labelMap = labels, languageMap = languages, headerMap = perUrlHeaders;
-        final String streamUrl = getIntent().getStringExtra("url");
-        final String streamHeaders = getIntent().getStringExtra("headers");
-        App.io.execute(() -> {
-            List<MediaItem.SubtitleConfiguration> local = new ArrayList<>();
-            List<String> failed = new ArrayList<>();
-            for (int i = 0; i < urls.size(); i++) {
-                String address = urls.get(i);
-                String lang = languageMap.optString(address, "und");
-                String label = labelMap.optString(address, Subs.language(lang));
-                try {
-                    SubFetch.Fetched fetched = SubFetch.fetch(downloadUrl -> {
-                        JSONObject supplied = headerMap.optJSONObject(address);
-                        if (supplied == null) supplied = new JSONObject();
-                        try {
-                            HttpURLConnection connection = openSubtitleConnection(downloadUrl, supplied, streamUrl, streamHeaders);
-                            return SubFetch.openDownload(connection);
-                        } catch (IOException error) {
-                            throw error;
-                        } catch (Exception error) {
-                            throw new IOException("Subtitle request rejected: " + error.getMessage(), error);
-                        }
-                    }, address, "", lang, new java.io.File(App.app.getCacheDir(), "subs"));
-                    String mime = fetched.ext.equals("vtt") ? MimeTypes.TEXT_VTT
-                        : fetched.ext.equals("srt") ? MimeTypes.APPLICATION_SUBRIP : MimeTypes.TEXT_SSA;
-                    MediaItem.SubtitleConfiguration.Builder config = new MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(fetched.file))
-                        .setId("addon-local-" + i).setMimeType(mime).setLanguage(lang)
-                        .setLabel(label + " · Jelly Lokal");
-                    if (local.isEmpty()) config.setSelectionFlags(C.SELECTION_FLAG_DEFAULT);
-                    local.add(config.build());
-                } catch (Exception e) {
-                    failed.add(label + ": " + (e.getMessage() == null ? "unduhan gagal" : e.getMessage()));
-                    Log.w(TAG, "add-on subtitle download failed for host=" + safeHost(address));
-                }
-            }
-            runOnUiThread(() -> {
-                if (!currentSubtitleRequest(request)) return;
-                if (local.isEmpty()) {
-                    // Preserve remote tracks as a manual fallback if a host refuses the local download.
-                    player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build());
-                    say("Subtitle add-on gagal diunduh (" + (failed.isEmpty() ? "tidak ada berkas valid" : failed.get(0)) + "). Track asli tetap tersedia.");
-                    return;
-                }
-                subList.removeIf(track -> track.id != null && track.id.startsWith("addon-inline-"));
-                subList.addAll(local);
-                mediaItem.setSubtitleConfigurations(subList);
-                long position = player.getCurrentPosition();
-                boolean playing = player.getPlayWhenReady();
-                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                    .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build());
-                player.setMediaItem(mediaItem.build(), position);
-                player.prepare();
-                player.setPlayWhenReady(playing);
-                say("Subtitle berhasil dimuat: " + local.size() + (failed.isEmpty() ? "" : " · gagal " + failed.size()));
-            });
-        });
-    }
-
-    /**
-     * Download add-on subtitles without allowing a redirect to replay Authorization,
-     * Cookie, Referer or Origin headers to another host.
-     */
-    private HttpURLConnection openSubtitleConnection(String address, JSONObject supplied,
-                                                       String streamUrl, String streamHeaders) throws Exception {
-        if (address == null || address.length() > 8192 || supplied == null || supplied.toString().length() > 16384)
-            throw new SecurityException("Subtitle request is too large");
-        java.net.URL original = new java.net.URL(address);
-        if (original.getUserInfo() != null || !("http".equalsIgnoreCase(original.getProtocol())
-                || "https".equalsIgnoreCase(original.getProtocol())))
-            throw new SecurityException("Unsupported subtitle URL");
-        JSONObject initialHeaders = new JSONObject(supplied.toString());
-        try {
-            java.net.URL video = new java.net.URL(streamUrl);
-            if (sameHttpOrigin(video, original)) {
-                JSONObject inherited = new JSONObject(streamHeaders == null ? "{}" : streamHeaders);
-                java.util.Iterator<String> it = inherited.keys();
-                while (it.hasNext()) {
-                    String key = it.next();
-                    if (!initialHeaders.has(key)) initialHeaders.put(key, inherited.optString(key));
-                }
-            }
-        } catch (Exception ignored) { }
-
-        java.net.URL current = original;
-        for (int hop = 0; hop <= 5; hop++) {
-            if (current.getUserInfo() != null || !("http".equalsIgnoreCase(current.getProtocol())
-                    || "https".equalsIgnoreCase(current.getProtocol())))
-                throw new SecurityException("Unsupported subtitle redirect URL");
-            if ("https".equalsIgnoreCase(original.getProtocol()) && !"https".equalsIgnoreCase(current.getProtocol()))
-                throw new SecurityException("Subtitle redirect from HTTPS to HTTP is blocked");
-            // Site/add-on subtitles are public resources, not a LAN exception.
-            // Validate DNS and the destination on every hop before selecting a proxy.
-            NuvioNetworkGuard.validate(current);
-            HttpURLConnection connection = Warp.connect(current.toString(),
-                Warp.proxyFor(current.getHost()), 12000, 20000);
-            connection.setConnectTimeout(12000);
-            connection.setReadTimeout(20000);
-            connection.setInstanceFollowRedirects(false);
-            connection.setRequestProperty("Accept", "text/plain, text/vtt, */*");
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36 JellyLokal/1.0");
-            boolean sameOrigin = sameHttpOrigin(original, current);
-            java.util.Iterator<String> it = initialHeaders.keys();
-            while (it.hasNext()) {
-                String key = it.next();
-                boolean safe = key.equalsIgnoreCase("User-Agent") || key.equalsIgnoreCase("Accept")
-                    || key.equalsIgnoreCase("Accept-Language");
-                if (sameOrigin || safe) {
-                    if (!key.equalsIgnoreCase("Host") && !key.equalsIgnoreCase("Content-Length")
-                            && !key.equalsIgnoreCase("Connection") && !key.equalsIgnoreCase("Cookie"))
-                        connection.setRequestProperty(key, initialHeaders.optString(key));
-                }
-            }
-            // Add-on subtitle redirects can cross to unrelated hosts. Keep the WebView
-            // session cookie on the original origin only; never attach a different
-            // host's pre-existing CookieManager session just because it is cached.
-            if (sameOrigin) {
-                String cookie = CookieManager.getInstance().getCookie(current.toString());
-                if (cookie != null && !cookie.isEmpty()) connection.setRequestProperty("Cookie", cookie);
-            }
-            int status = connection.getResponseCode();
-            if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
-                String location = connection.getHeaderField("Location");
-                connection.disconnect();
-                if (location == null || location.trim().isEmpty() || hop == 5)
-                    throw new java.io.IOException("Invalid or excessive subtitle redirect");
-                current = new java.net.URL(current, location);
-                continue;
-            }
-            if (status < 200 || status >= 300) {
-                connection.disconnect();
-                throw new java.io.IOException("Subtitle HTTP " + status);
-            }
-            return connection;
-        }
-        throw new java.io.IOException("Too many subtitle redirects");
-    }
-
-    private static boolean sameHttpOrigin(java.net.URL a, java.net.URL b) {
-        int ap = a.getPort() >= 0 ? a.getPort() : ("https".equalsIgnoreCase(a.getProtocol()) ? 443 : 80);
-        int bp = b.getPort() >= 0 ? b.getPort() : ("https".equalsIgnoreCase(b.getProtocol()) ? 443 : 80);
-        return a.getProtocol().equalsIgnoreCase(b.getProtocol())
-            && a.getHost().equalsIgnoreCase(b.getHost()) && ap == bp;
-    }
-
-    // ---- Volume boost ----
-
-    static final int BOOST_MAX = 20;   // both boosts: 0 is off, 20 is the most
-
-    /** Settings, Volume boost: the dB every video starts with. */
-    static int boostDb() {
-        return Math.max(0, Math.min(BOOST_MAX, App.prefs.getInt("boost", 0)));
-    }
-
-    /** Settings, Dialog boost: the level every video starts with. 10 is what the old on / off switch meant by On. */
-    static int dialogLevel() {
-        int level = App.prefs.contains("dialogLevel") ? App.prefs.getInt("dialogLevel", 0) : App.prefs.getBoolean("dialogBoost", false) ? 10 : 0;
-        return Math.max(0, Math.min(BOOST_MAX, level));
-    }
-
-    static String boostLabel(int db) {
-        return db == 0 ? App.t(R.string.player_off) : App.t(R.string.player_db, db);
-    }
-
-    /**
-     * Volume boost: LoudnessEnhancer (raises the level, limits the peaks). Dialog boost, level 1-20: an Equalizer that only CUTS (rumble
-     * and bass down, voices untouched; the cuts grow with the level up to the device's limit) plus 0.4 dB of LoudnessEnhancer make-up
-     * per level, so voices come out louder. Positive Equalizer gains are
-     * avoided on purpose: Android's bundled Equalizer turns the whole output down by its largest boost to avoid clipping, which
-     * made "dialog boost" quieter. Effects also move the track to another output path on many devices, so when the last one is
-     * switched off the audio output is rebuilt (a new audio session) to go back to the normal path. With both off nothing is
-     * attached. told = the user just changed a boost (only then is "doesn't work on this device" worth saying).
-     */
-    void applyBoost(boolean told) {
-        boolean had = booster != null || voices != null;
-        if (booster != null) { booster.release(); booster = null; }
-        if (voices != null) { voices.release(); voices = null; }
-        if (player == null) return;
-        int gain = boost * 100 + voice * 40;   // millibels
-        if (gain == 0) {
-            if (had) player.setAudioSessionId(((AudioManager) getSystemService(AUDIO_SERVICE)).generateAudioSessionId());
-            return;
-        }
-        if (player.getAudioSessionId() == 0) return;
-        try {
-            booster = new android.media.audiofx.LoudnessEnhancer(player.getAudioSessionId());
-            booster.setTargetGain(gain);
-            booster.setEnabled(true);
-            if (voice > 0) {
-                voices = new android.media.audiofx.Equalizer(0, player.getAudioSessionId());
-                short[] range = voices.getBandLevelRange();
-                for (short b = 0; b < voices.getNumberOfBands(); b++) {
-                    int hz = voices.getCenterFreq(b) / 1000;   // reported in milliHertz
-                    int level = (hz < 150 ? -900 : hz < 400 ? -500 : hz < 800 ? -150 : hz <= 5000 ? 0 : -200) * voice / 10;
-                    voices.setBandLevel(b, (short) Math.max(range[0], Math.min(range[1], level)));
-                }
-                voices.setEnabled(true);
-            }
-        } catch (RuntimeException e) {
-            Log.w(TAG, "audio boost", e);
-            if (told) say(App.t(R.string.player_boost_unsupported));
-        }
-    }
-
-    /**
-     * Volume boost and Dialog boost, each 0-20 with − and +. From Settings they are saved (every video starts with them), from the player
-     * they change this video only; `closed` runs when the panel goes away.
-     */
-    static void audioPanel(android.app.Activity a, java.util.function.IntSupplier boost, java.util.function.IntConsumer setBoost,
-                           java.util.function.IntSupplier level, java.util.function.IntConsumer setLevel, Runnable closed) {
-        LinearLayout body = new LinearLayout(a);
-        body.setOrientation(LinearLayout.VERTICAL);
-        List<Runnable> refresh = new ArrayList<>();
-        Runnable after = () -> { for (Runnable r : refresh) r.run(); };
-        Subs.row(a, body, refresh, App.t(R.string.home_volume_boost), () -> boostLabel(boost.getAsInt()),
-            by -> setBoost.accept(Math.max(0, Math.min(BOOST_MAX, boost.getAsInt() + by))), after);
-        Subs.row(a, body, refresh, App.t(R.string.home_dialog_boost), () -> level.getAsInt() == 0 ? App.t(R.string.player_off) : String.valueOf(level.getAsInt()),
-            by -> setLevel.accept(Math.max(0, Math.min(BOOST_MAX, level.getAsInt() + by))), after);
-        Subs.show(a, App.t(R.string.audio_title), body, App.t(R.string.audio_help), () -> { setBoost.accept(0); setLevel.accept(0); after.run(); }, closed);
-    }
-
-    // Side-load the file and restart the stream at the same spot with it switched on
-    /** Downloads the file (unpacked, converted to UTF-8, kept for next time), then shows it as the subtitle track. */
-    void addSubtitle(Subs.Sub sub) {
-        fetchSubtitle(sub, ++subtitleRequest, 0);
-    }
-
-    private void fetchSubtitle(Subs.Sub sub, int request, int attempt) {
-        if (!currentSubtitleRequest(request)) return;
-        App.io.execute(() -> {
-            try {
-                SubFetch.Fetched fetched = Subs.fetch(sub);
-                runOnUiThread(() -> { if (currentSubtitleRequest(request)) showSubtitle(sub, fetched); });
-            } catch (SubFetch.RetryLaterException pending) {
-                runOnUiThread(() -> {
-                    if (!currentSubtitleRequest(request)) return;
-                    if (attempt < 2) {
-                        say(App.t(R.string.player_subs_translating));
-                        App.main.postDelayed(() -> fetchSubtitle(sub, request, attempt + 1), attempt == 0 ? 10000L : 25000L);
-                    } else say(App.t(R.string.player_subs_failed));
-                });
-            } catch (java.io.IOException failed) {
-                runOnUiThread(() -> { if (currentSubtitleRequest(request)) say(App.t(R.string.player_subs_failed)); });
-            }
-        });
-    }
-
-    private boolean currentSubtitleRequest(int request) {
-        return request == subtitleRequest && player != null && !isFinishing() && !isDestroyed();
-    }
-
-    void showSubtitle(Subs.Sub sub, SubFetch.Fetched f) {
-        String mime = f.ext.equals("vtt") ? MimeTypes.TEXT_VTT : f.ext.equals("srt") ? MimeTypes.APPLICATION_SUBRIP : MimeTypes.TEXT_SSA;
-        subList.removeIf(c -> "opensubtitles".equals(c.id));
-        subList.add(new MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(f.file)).setId("opensubtitles").setMimeType(mime)
-            .setLanguage(sub.lang).setLabel(Subs.language(sub.lang) + " (" + sub.source + ")").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build());
-        mediaItem.setSubtitleConfigurations(subList);
-        long pos = player.getCurrentPosition();
-        boolean playing = player.getPlayWhenReady();
-        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build());
-        player.setMediaItem(mediaItem.build(), pos);
-        player.prepare();
-        player.setPlayWhenReady(playing);
-        say(App.t(R.string.player_subs_lang, Subs.language(sub.lang)));
-        // Auto-sync: once enough has played, line the file up with the speech (a release with a recap is often minutes off)
-        restoreSubtitleTiming();
-        syncCues = null;
-        syncTries = 0;
-        syncSet = Subs.delayMs;
-        App.io.execute(() -> {
-            try {
-                List<long[]> cues = SubSync.cues(f.file);
-                runOnUiThread(() -> syncCues = cues);
-            } catch (java.io.IOException ignored) { }
-        });
-        App.main.removeCallbacks(syncCheck);
-        App.main.postDelayed(syncCheck, 45000);
-    }
-
-    /** Stable per-title/episode key, so subtitle auto-sync survives quality/server switches and app restarts. */
-    String subtitleTimingKey() {
-        String titleKey = History.cleanTitle(String.valueOf(getIntent().getStringExtra("pageTitle")), String.valueOf(getIntent().getStringExtra("site")));
-        int[] pe = pageEpisode();
-        String episode = pe == null ? "movie" : "s" + pe[0] + "e" + pe[1];
-        String imdb = String.valueOf(getIntent().getStringExtra("imdb"));
-        String raw = (imdb.startsWith("tt") ? imdb : titleKey.toLowerCase(Locale.ROOT)) + ":" + episode;
-        return "subtitleTiming:" + Integer.toHexString(raw.hashCode());
-    }
-
-    void restoreSubtitleTiming() {
-        String key = subtitleTimingKey();
-        if (App.prefs.contains(key)) Subs.delayMs = App.prefs.getLong(key, Subs.delayMs);
-    }
-
-    void saveSubtitleTiming(long delay) {
-        App.prefs.edit().putLong(subtitleTimingKey(), delay).apply();
-    }
-
     /** Every 45 s (8 times at most) until the file is lined up with the speech, unless you set the timing yourself. */
     final Runnable syncCheck = new Runnable() {
         @Override public void run() {
@@ -3484,8 +2749,7 @@ public class PlayerActivity extends Activity {
                     player.setMediaItem(mediaItem.build(), pos);
                     player.prepare();
                     player.setPlayWhenReady(playing);
-                    syncCues = null;
-                    App.main.removeCallbacks(syncCheck);
+                    prepareSubtitleSync(ready);
                     say("Subtitle dimuat: " + label);
                 });
             } catch (Exception e) {
@@ -3493,6 +2757,24 @@ public class PlayerActivity extends Activity {
                 String message = e.getMessage() == null ? "File subtitle gagal dibaca" : e.getMessage();
                 runOnUiThread(() -> { if (player != null && !isFinishing()) say(message); });
             }
+        });
+    }
+
+    /** Loads cue times for an uploaded local subtitle and enables the existing speech-based sync pass. */
+    private void prepareSubtitleSync(java.io.File file) {
+        syncCues = null;
+        syncTries = 0;
+        syncSet = Subs.delayMs;
+        App.main.removeCallbacks(syncCheck);
+        App.io.execute(() -> {
+            try {
+                List<long[]> cues = SubSync.cues(file);
+                runOnUiThread(() -> {
+                    if (player == null || isFinishing() || isDestroyed()) return;
+                    syncCues = cues;
+                    if (cues != null && !cues.isEmpty()) App.main.postDelayed(syncCheck, 45000);
+                });
+            } catch (IOException ignored) { }
         });
     }
 
@@ -3516,7 +2798,6 @@ public class PlayerActivity extends Activity {
         if (booster != null) { booster.release(); booster = null; }
         if (voices != null) { voices.release(); voices = null; }
         if (player != null) { player.release(); player = null; }
-        if (previousProxy != null) ProxySelector.setDefault(previousProxy);
         super.onDestroy();
     }
 }
