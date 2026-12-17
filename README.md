@@ -1,64 +1,53 @@
 <p align="center">
-  <img src="docs/banner.png" alt="StreamHub" width="560">
+  <img src="branding/jelly-lokal-banner.svg" alt="Jelly Lokal — your Jellyfin library, a real Android player" width="100%">
 </p>
 
-<p align="center">
-  <b>Any streaming site, a real player.</b><br>
-  A TV-first Android app that opens the sites you choose, finds the video they play, and plays it in a native player.
-</p>
+# Jelly Lokal
 
-<p align="center">
-  <a href="https://github.com/untuksrt5git/StreamHub/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/untuksrt5git/StreamHub?color=ff3b5c"></a>
-  <a href="https://github.com/untuksrt5git/StreamHub/actions/workflows/build.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/untuksrt5git/StreamHub/build.yml?branch=experiment%2Fnuvio-keyless-universal-providers"></a>
-  <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3ddc84">
-  <img alt="License" src="https://img.shields.io/badge/license-MIT-blue">
-</p>
+**Jelly Lokal** is a dedicated Jellyfin client for Android phones, tablets and Android TV. It connects to a Jellyfin server that you control and plays your library with a native Android media player.
 
-<p align="center">
-  <a href="https://github.com/untuksrt5git/StreamHub/releases/latest">Download</a> ·
-  <a href="docs/index.html">Documentation</a> ·
-  <a href="docs/guide.html">User guide</a>
-</p>
+## Features
 
-<p align="center">
-  <img src="docs/screenshots/player.jpg" alt="StreamHub Player" width="760">
-</p>
+- Connect to a Jellyfin server using its address and your Jellyfin account.
+- Browse Movies and Series, search the library, and sort the results.
+- View Continue Watching and Newly Added shelves, plus a random movie shelf in the Movies view.
+- Open item details, resume playback, and report playback progress to Jellyfin.
+- Use the native player with subtitle and audio-track selection, picture-in-picture on supported phone and tablet devices, and quick playback speeds (1×, 1.5×, 2× and 3×).
+- Choose the Jellyfin screen theme: Midnight blue, OLED black or Graphite.
 
-## What it does
+Jelly Lokal does not host or provide media. Your Jellyfin server, library access and media files remain under your control.
 
-- Plays the stream a site starts in a hardware-accelerated player, with the site's servers, qualities, episodes and Sub / Dub as player buttons
-- Works with a TV remote and with touch; blocks ads and pop-ups
-- Resumes where you stopped on any site, skips intros, finds subtitles in any language
-- Downloads movies and episodes (HLS and DASH) as seekable MP4 files
-- Casts from the phone to a TV (StreamHub, Chromecast or DLNA); the phone becomes the remote
-- IPTV from playlists, Xtream Codes or Stalker portals you add
-- Optional in-app Cloudflare WARP, no VPN permission, no root
-- Ships with no sites or channels: you add sources in *Settings, Sources*. No account, no analytics
+## Requirements
 
-Everything else is in the [user guide](docs/guide.html).
-
-## Install
-
-From [Releases](https://github.com/untuksrt5git/StreamHub/releases/latest): `StreamHub-TV-vX.Y.Z.apk` for Android TV, Google TV, Fire TV and boxes, `StreamHub-Android-vX.Y.Z.apk` for phones and tablets. Android 8.0 or newer. The app updates itself.
-
-**Fire TV:** turn on developer options (*Settings → My Fire TV → About*, press the device name 7 times), install **Downloader**, allow it under *Developer options → Install unknown apps*, then enter the code **`6664733`**.
-
-Every APK is built from this repository by GitHub Actions; check yours against `SHA256SUMS.txt` in the release.
+- Android 8.0 (API 26) or later.
+- A reachable Jellyfin server and a valid account.
+- For private/LAN servers, the Android device must be allowed to reach the server on the local network.
 
 ## Build
 
+The project uses a plain Android SDK build (no Gradle wrapper).
+
+Requirements: JDK 17+, Android SDK platform 34 and Android build-tools.
+
 ```sh
-warp/build.sh   # WARP helper (Go, Android NDK)
-./build.sh      # Android SDK 34, JDK 17+
+./build.sh
 ```
 
-Details in the [build guide](docs/build.html).
+Before compiling, the build refreshes the pinned Android Guava and failureaccess artifacts from Maven Central and verifies their integrity. The build produces separate Android TV and phone/tablet APKs.
 
+For a TV build with WebView debugging enabled:
 
-## Legal
+```sh
+DEBUG_TV=1 ./build.sh
+```
 
-StreamHub is a browser and a media player. It hosts no video and ships no list of streams; the sources you add and what they serve belong to third parties, and what you watch is your responsibility. Components and data sources are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+## Project layout
 
-## License
+- `src/me/champdev/weblock/JellyfinActivity.java`: Jellyfin connection, library, item details and playback handoff.
+- `src/me/champdev/weblock/PlayerActivity.java`: native playback UI and controls.
+- `src/me/champdev/weblock/JellyfinPlayback.java`, `JellyfinHttpDataSource.java` and `JellyfinPlaybackReporter.java`: stream negotiation, authenticated media delivery and playback-session reporting.
+- `src/me/champdev/weblock/PlayerUi.java`: shared player and Jellyfin artwork/UI helpers.
+- `src/me/champdev/weblock/Downloads.java`, `DownloadsActivity.java` and `DownloadService.java`: retained download-manager code. A download action is not currently exposed for Jellyfin library playback.
+- `res/`: application and player resources.
 
-[MIT](LICENSE)
+See [REBUILD_BASELINE.md](REBUILD_BASELINE.md) for the current architecture and notes about retained shared player helpers.
