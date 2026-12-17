@@ -73,8 +73,6 @@ public class PlayerActivity extends Activity {
     static final int REQ_CAST = 7, REQ_SUBTITLE = 8;
     String casting;                  // the TV this video was sent to, while the phone is its remote
     static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.25f, 2.5f, 2.75f, 3f};
-    static final float[] QUICK_SPEEDS = {1f, 1.5f, 2f, 3f};
-    static final String[] QUICK_SPEED_LABELS = {"1x", "1.5x", "2x", "3x"};
     static final int GESTURE_BAR_DP = 140;
 
     ExoPlayer player;
@@ -94,7 +92,6 @@ public class PlayerActivity extends Activity {
     float videoRatio;
     long hideAt;
     LinearLayout chipRow;
-    boolean fullscreenMode;
     final List<LinearLayout> chips = new ArrayList<>();
     LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipAudio, chipSubs, chipDownload, chipMore;
     Catalog.Title seriesInfo;   // the series playing, with its episodes (for Episodes and Next)
@@ -201,8 +198,6 @@ public class PlayerActivity extends Activity {
         }
         base = Sniffer.path(url);
         Subs.delayMs = 0;   // timing belongs to one video
-        // A phone already held in landscape starts in fullscreen; the button can always return to portrait.
-        fullscreenMode = !App.tv && landscape();
         if (getIntent().hasExtra("mime")) sibs = Iptv.siblings(channel());   // a live channel: its neighbours
         buildUi();
         routeThroughWarp();
@@ -1957,61 +1952,23 @@ public class PlayerActivity extends Activity {
     }
 
     /** Fullscreen is a real immersive toggle, not only an orientation change. */
-    void toggleFullscreen() {
-        fullscreenMode = !fullscreenMode;
-        if (!App.tv) {
-            setRequestedOrientation(fullscreenMode
-                ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
-        }
-        applyFullscreenSystemUi();
-        showControls();
-    }
 
-    void applyFullscreenSystemUi() {
-        final int flags = View.SYSTEM_UI_FLAG_FULLSCREEN
-            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-        // Match StreamHub: keep the video surface immersive in both orientations.
-        // Applying the flags to decor and root separately allowed focus/rotation
-        // callbacks to race and leave the overlay controls outside the visible area.
-        if (playerRoot != null) playerRoot.setSystemUiVisibility(flags);
-    }
 
-    @Override public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && fullscreenMode) applyFullscreenSystemUi();
-    }
 
     // Keep the existing player hierarchy alive across rotation, then remeasure it
     // after Android has applied the new configuration and window insets.
+
+    // Keep the same ExoPlayer instance when Android reports a rotation/configuration change.
+    // The StreamHub player root owns immersive flags; this callback only remeasures it.
     @Override public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
-        if (playerRoot == null || chipRow == null) return;
-        chipLayoutKey = "";
+        if (playerRoot == null) return;
         playerRoot.post(() -> {
             if (isFinishing() || isDestroyed() || playerRoot == null) return;
-            int width = playerRoot.getWidth();
-            if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
-            android.view.ViewGroup.LayoutParams rowParams = chipRow.getLayoutParams();
-            if (rowParams != null) {
-                rowParams.width = Math.max(0, width - 2 * dp(24));
-                chipRow.setLayoutParams(rowParams);
-            }
             playerRoot.requestApplyInsets();
             playerRoot.requestLayout();
             fit();
-            // Keep fullscreen state tied to the actual device orientation, just as
-            // the shared player keeps its immersive root flags stable across rotation.
-            fullscreenMode = !App.tv && landscape();
             refreshChips();
-            // Do not re-apply decor-only system UI flags here: buildUi owns the
-            // root immersive flags, and mixing two flag owners can hide the HUD.
-            // Rotation can coincide with the old auto-hide deadline. Reset it so
-            // the controls are not hidden immediately after the layout changes.
             showControls();
         });
     }
@@ -2398,33 +2355,7 @@ public class PlayerActivity extends Activity {
         return n;
     }
 
-    void setQuickSpeed(float speed) {
-        if (player == null || !Float.isFinite(speed) || speed <= 0f) return;
-        player.setPlaybackSpeed(speed);
-        refreshChips();
-        say(speed == (long) speed ? ((long) speed) + "x" : speed + "x");
-        showControls();
-    }
 
-    void showQuickSpeedDialog() {
-        if (player == null || isFinishing()) return;
-        float current = player.getPlaybackParameters().speed;
-        int checked = 0;
-        for (int i = 0; i < QUICK_SPEEDS.length; i++) {
-            if (Math.abs(QUICK_SPEEDS[i] - current) < 0.01f) {
-                checked = i;
-                break;
-            }
-        }
-        new AlertDialog.Builder(this)
-            .setTitle("Playback Speed")
-            .setSingleChoiceItems(QUICK_SPEED_LABELS, checked, (dialog, which) -> {
-                if (which >= 0 && which < QUICK_SPEEDS.length) setQuickSpeed(QUICK_SPEEDS[which]);
-                dialog.dismiss();
-            })
-            .setNegativeButton(android.R.string.cancel, null)
-            .show();
-    }
 
     void pickSpeed() {
         String[] labels = new String[SPEEDS.length];
