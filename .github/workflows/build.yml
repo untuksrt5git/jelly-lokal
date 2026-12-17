@@ -3,7 +3,7 @@ run-name: "Jelly Lokal — Android APK Validation"
 
 on:
   push:
-    branches: [rebuild/streamhub-player]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
