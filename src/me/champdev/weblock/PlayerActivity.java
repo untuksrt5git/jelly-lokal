@@ -2293,7 +2293,11 @@ public class PlayerActivity extends Activity {
                 showControls();
             }
         }
-        return super.dispatchTouchEvent(event);
+        boolean handled = super.dispatchTouchEvent(event);
+        // The fallback above already revealed the HUD. Clear the one-event guard after
+        // the root has had a chance to receive ACTION_UP and dispatch its click.
+        if (event.getActionMasked() == MotionEvent.ACTION_UP && hudTapRestored) hudTapRestored = false;
+        return handled;
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
