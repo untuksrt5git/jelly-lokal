@@ -718,8 +718,8 @@ public class PlayerActivity extends Activity {
         if (!App.tv) {
             // Keep the shared StreamHub player controls available for Jellyfin too.
             // Zoom only changes video scaling; it does not change orientation.
-            zoomTop = circle(R.drawable.ic_p_zoom, 40, this::zoomToDeviceFullscreen);
-            zoomTop.setContentDescription(App.t(R.string.player_zoom_fill));
+            zoomTop = circle(R.drawable.ic_p_zoom, 40, this::cycleZoom);
+            zoomTop.setContentDescription(App.t(ZOOMS[zoom]));
             LinearLayout.LayoutParams zoomLp = new LinearLayout.LayoutParams(dp(40), dp(40));
             zoomLp.leftMargin = dp(6);
             top.addView(zoomTop, zoomLp);
@@ -2352,10 +2352,14 @@ public class PlayerActivity extends Activity {
     }
 
     void cycleZoom() {
+        // The phone's top Zoom button and the More menu use the same three-state
+        // cycle: Fit -> Crop -> Stretch -> Fit. Never force Crop on every press.
         pinchScale = 1f;
         zoom = (zoom + 1) % ZOOMS.length;
-        if (zoom != 0) { App.main.removeCallbacks(barLoop); App.main.post(barLoop); }   // it stops by itself once Fit is back
+        App.main.removeCallbacks(barLoop);
+        if (zoom != 0) App.main.post(barLoop);
         fit();
+        if (zoomTop != null) zoomTop.setContentDescription(App.t(ZOOMS[zoom]));
         say(App.t(R.string.player_zoom_say, App.t(ZOOMS[zoom])));
         refreshChips();
     }
