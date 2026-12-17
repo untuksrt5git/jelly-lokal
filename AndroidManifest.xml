@@ -12,7 +12,7 @@
     <uses-feature android:name="android.software.leanback" android:required="false"/>
 
     <application android:name="me.champdev.weblock.App" android:label="Jelly Lokal" android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner"
-        android:theme="@style/AppTheme" android:largeHeap="true" android:usesCleartextTraffic="true"
+        android:theme="@style/AppTheme" android:usesCleartextTraffic="true"
         android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules"
         android:supportsRtl="true" android:extractNativeLibs="true">
         <activity android:name="me.champdev.weblock.JellyfinActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
